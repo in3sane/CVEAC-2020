@@ -19,9 +19,12 @@ import { useRouter } from "expo-router";
 import {
   fetchUsage,
   generateDescription,
-  getDeviceId,
+  getIdentity,
   unlockPremium,
   Usage,
+  getStoredUser,
+  logout,
+  AuthUser,
 } from "../src/api";
 import PaywallModal from "../src/PaywallModal";
 
@@ -50,6 +53,7 @@ export default function Home() {
   const router = useRouter();
 
   const [deviceId, setDeviceId] = useState<string>("");
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
 
   const [adType, setAdType] = useState<string>(AD_TYPES[0]);
@@ -65,16 +69,24 @@ export default function Home() {
 
   useEffect(() => {
     (async () => {
-      const id = await getDeviceId();
+      const u = await getStoredUser();
+      setUser(u);
+      const id = await getIdentity();
       setDeviceId(id);
       try {
-        const u = await fetchUsage(id);
-        setUsage(u);
+        const usg = await fetchUsage(id);
+        setUsage(usg);
       } catch {
         /* ignore */
       }
     })();
   }, []);
+
+  const handleLogout = async () => {
+    await logout();
+    setUser(null);
+    router.replace("/login");
+  };
 
   const remainingLabel = useMemo(() => {
     if (!usage) return "—";
@@ -127,8 +139,8 @@ export default function Home() {
     try {
       const res = await unlockPremium(deviceId);
       if (res.is_premium) {
-        const u = await fetchUsage(deviceId);
-        setUsage(u);
+        const usg = await fetchUsage(deviceId);
+        setUsage(usg);
         setPaywallOpen(false);
         Alert.alert("Premium aktiviran", "Sada imate neograničeno generiranje.");
       }
@@ -159,6 +171,13 @@ export default function Home() {
           testID="history-btn"
         >
           <Ionicons name="time-outline" size={22} color="#0F172A" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.iconBtn, { marginLeft: 8 }]}
+          onPress={handleLogout}
+          testID="logout-btn"
+        >
+          <Ionicons name="log-out-outline" size={22} color="#0F172A" />
         </TouchableOpacity>
       </View>
 

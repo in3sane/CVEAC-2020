@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { fetchHistory, getDeviceId, HistoryItem } from "../src/api";
+import { fetchHistory, getIdentity, HistoryItem } from "../src/api";
 
 export default function History() {
   const insets = useSafeAreaInsets();
@@ -23,7 +23,7 @@ export default function History() {
   useEffect(() => {
     (async () => {
       try {
-        const id = await getDeviceId();
+        const id = await getIdentity();
         const data = await fetchHistory(id);
         setItems(data);
       } catch (e: any) {

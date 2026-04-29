@@ -1,0 +1,60 @@
+{
+  "summary": "Tested OpisAI Emergent Google Login (mandatory). Backend: 13/13 auth tests pass + 5/5 original tests pass (18/18 total). Frontend: 3/4 mobile flows pass. Found 1 critical UI bug: logout-btn does not redirect to /login because RootLayout's `authed` state is stale and bounces the user back to Home.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/auth/session", "issue": "Sets cookie with secure=true & samesite=none server-side, but the actual browser cookie set by the kubernetes ingress may strip Secure on http; works on https preview URL only. Acceptable."},
+      {"endpoint": "POST /api/auth/logout", "issue": "Returns success:true even when no token is supplied — main agent should consider 401 instead, but spec says success."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "app/_layout.tsx + app/index.tsx (logout flow)",
+        "issue": "Tapping logout-btn clears AsyncStorage (opisai_user, opisai_session_token) and calls router.replace('/login'), but the RootLayout's `authed` state remains `true` (it is only set on initial mount). The layout's effect then matches `authed && inLogin` and bounces the user back to '/'. Result: user stays on Home with cleared storage — a half-logged-out state. The next manual reload would correctly land on /login.",
+        "testID": "logout-btn",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Logout",
+        "issue": "After clicking logout-btn, URL stays at '/' instead of '/login'. localStorage is correctly cleared and POST /api/auth/logout returns 200, but UI does not navigate.",
+        "affected_testIDs": ["logout-btn"]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "Global", "issue": "Console: 'shadow*' style props deprecated (use boxShadow). Cosmetic."},
+      {"component": "Packages", "issue": "Expo doctor warns @react-native-async-storage/async-storage 3.0.2 (expected 2.2.0) and expo-clipboard 55.0.13 (expected ~8.0.8). Carried over from iter_1."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_auth_flows.py",
+    "/app/backend/tests/test_opisai_api.py",
+    "/app/test_reports/pytest/auth_results.xml"
+  ],
+  "action_items": [
+    "Fix logout flow in app/_layout.tsx OR app/index.tsx: after logout, the layout must observe storage change and set authed=false. Options: (a) lift auth state into a React context and have handleLogout call setAuthed(false); (b) make RootLayout re-check getStoredUser() whenever segments change; (c) call window.location.href='/login' on web for a hard reload after logout to re-trigger auth bootstrap.",
+    "(Minor) Replace deprecated shadow* style props with boxShadow.",
+    "(Minor) Run `npx expo install --fix` to align async-storage and expo-clipboard versions for native builds."
+  ],
+  "critical_code_review_comments": [
+    "_layout.tsx maintains its own `authed` state independent of stored user; this causes the logout race. Consider a single source of truth (Context or zustand) for auth state.",
+    "Both _layout.tsx and login.tsx contain near-duplicate session_id-from-hash handling logic — DRY violation. Centralize the OAuth callback handler in a hook (e.g. useEmergentAuthCallback) and call it from one place.",
+    "server.py migrate_device_to_user(): if device_user does not exist but target does, the function silently does nothing — acceptable, but worth a debug log.",
+    "server.py auth_logout: returns success even if Authorization header lacks 'Bearer ' prefix; the slicing `[7:]` is guarded but could be cleaner.",
+    "All auth endpoints correctly project away mongo `_id` (good).",
+    "Bearer token + cookie both supported in get_current_user (good)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_auth_flows.py (created)",
+    "/app/memory/test_credentials.md (updated with seeded test session)"
+  ],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "75% (3/4 critical flows)"},
+  "seed_data_creation": "Seeded user TEST_uifrontend_04d595eb + session TEST_uifront_token_ae1bb7b321eb4aa4806e02c17eebe4a9 in test_database.users / user_sessions for UI testing. Backend tests create + cleanup their own TEST_user_* fixtures. See /app/memory/test_credentials.md.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend auth tests live in /app/backend/tests/test_auth_flows.py (uses pymongo to seed). Original API tests in test_opisai_api.py. Use BASE_URL=EXPO_PUBLIC_BACKEND_URL (NOT EXPO_BACKEND_URL — the actual env key in /app/frontend/.env is EXPO_PUBLIC_BACKEND_URL). For frontend UI: cookie alone is NOT enough on web — you must also seed localStorage opisai_user + opisai_session_token because RN AsyncStorage on web reads localStorage and the layout's getStoredUser() check gates auth. Logout bug confirmed reproducible: after click, storage clears + URL stays at /. Real Emergent OAuth (https://auth.emergentagent.com/?redirect=...) cannot be triggered headlessly — verified the redirect URL is set correctly though.",
+  "rca_of_issue": "Logout regression RCA: handleLogout() in app/index.tsx (lines 85-89) calls `await logout()` which clears AsyncStorage, then `setUser(null)` (only updates Home component state), then `router.replace('/login')`. Meanwhile, app/_layout.tsx (lines 57-65) holds a `const [authed, setAuthed] = React.useState(false)` that is only updated inside the mount-time `useEffect` (line 16-54). When the route changes to `/login` after logout, the layout's effect (line 57) runs with `authed === true && inLogin === true` and immediately calls `router.replace('/')`, bouncing the user back to Home. Mitigation: make auth state global (Context/zustand) and call `setAuthed(false)` from the logout handler, OR have the layout listen to storage changes, OR force a hard navigation via window.location.href='/login' on web after logout."
+}

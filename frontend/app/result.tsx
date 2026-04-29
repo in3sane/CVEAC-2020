@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { generateDescription, getDeviceId } from "../src/api";
+import { generateDescription, getIdentity } from "../src/api";
 
 export default function Result() {
   const insets = useSafeAreaInsets();
@@ -42,7 +42,7 @@ export default function Result() {
   const handleRegenerate = async () => {
     setRegenerating(true);
     try {
-      const id = await getDeviceId();
+      const id = await getIdentity();
       const res = await generateDescription({
         device_id: id,
         ad_type: String(params.ad_type || "Proizvod za prodaju"),

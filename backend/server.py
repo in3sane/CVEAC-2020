@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -8,7 +8,8 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import httpx
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 
@@ -65,6 +66,66 @@ class GenerateResponse(BaseModel):
 class UnlockResponse(BaseModel):
     success: bool
     is_premium: bool
+
+
+class User(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    picture: Optional[str] = None
+
+
+class AuthSessionRequest(BaseModel):
+    session_id: str
+    device_id: Optional[str] = None
+
+
+class LinkDeviceRequest(BaseModel):
+    device_id: str
+
+
+# ===== Auth Helpers =====
+async def get_current_user(request: Request) -> Optional[dict]:
+    """Resolve user from session_token cookie or Authorization header."""
+    token = request.cookies.get("session_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    if not token:
+        return None
+    sess = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+    if not sess:
+        return None
+    expires_at = sess.get("expires_at")
+    if isinstance(expires_at, str):
+        try:
+            expires_at = datetime.fromisoformat(expires_at)
+        except ValueError:
+            return None
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at and expires_at < datetime.now(timezone.utc):
+        return None
+    user = await db.users.find_one({"user_id": sess["user_id"]}, {"_id": 0})
+    return user
+
+
+async def require_user(request: Request) -> dict:
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Niste prijavljeni.")
+    return user
+
+
+async def resolve_identity(request: Request, fallback_device_id: Optional[str]) -> str:
+    """Returns user_id if authenticated, else fallback_device_id."""
+    user = await get_current_user(request)
+    if user:
+        return user["user_id"]
+    if not fallback_device_id:
+        raise HTTPException(status_code=400, detail="Nedostaje identifikator.")
+    return fallback_device_id
 
 
 # ===== Helpers =====
@@ -213,6 +274,137 @@ async def unlock_premium(device_id: str):
         {"$set": {"is_premium": True}},
     )
     return UnlockResponse(success=True, is_premium=True)
+
+
+@api_router.post("/auth/session")
+async def auth_session(req: AuthSessionRequest, response: Response):
+    """Exchange Emergent session_id for our session_token + user record."""
+    if not req.session_id:
+        raise HTTPException(status_code=400, detail="Nedostaje session_id.")
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as cli:
+            r = await cli.get(
+                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                headers={"X-Session-ID": req.session_id},
+            )
+        if r.status_code != 200:
+            raise HTTPException(status_code=401, detail="Neispravan session_id.")
+        data = r.json()
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("auth/session emergent call failed")
+        raise HTTPException(status_code=502, detail=f"Auth servis nije dostupan: {e}")
+
+    email = data.get("email")
+    name = data.get("name") or email or "Korisnik"
+    picture = data.get("picture")
+    session_token = data.get("session_token")
+    if not email or not session_token:
+        raise HTTPException(status_code=502, detail="Auth podaci nepotpuni.")
+
+    existing = await db.users.find_one({"email": email}, {"_id": 0})
+    if existing:
+        user_id = existing["user_id"]
+        await db.users.update_one(
+            {"user_id": user_id},
+            {"$set": {"name": name, "picture": picture}},
+        )
+    else:
+        user_id = f"user_{uuid.uuid4().hex[:12]}"
+        await db.users.insert_one({
+            "user_id": user_id,
+            "email": email,
+            "name": name,
+            "picture": picture,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    await db.user_sessions.insert_one({
+        "user_id": user_id,
+        "session_token": session_token,
+        "expires_at": expires_at,
+        "created_at": datetime.now(timezone.utc),
+    })
+
+    # Migrate device data if provided
+    migrated = False
+    if req.device_id:
+        await migrate_device_to_user(req.device_id, user_id)
+        migrated = True
+
+    response.set_cookie(
+        key="session_token",
+        value=session_token,
+        max_age=7 * 24 * 60 * 60,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/",
+    )
+    return {
+        "user": {"user_id": user_id, "email": email, "name": name, "picture": picture},
+        "session_token": session_token,
+        "migrated": migrated,
+    }
+
+
+async def migrate_device_to_user(device_id: str, user_id: str):
+    """Move device_id-based usage and history to user_id (merge if user already has data)."""
+    device_user = await db.opisai_users.find_one({"device_id": device_id}, {"_id": 0})
+    target = await db.opisai_users.find_one({"device_id": user_id}, {"_id": 0})
+    if device_user:
+        new_count = int(device_user.get("count", 0)) + (int(target.get("count", 0)) if target else 0)
+        is_premium = bool(device_user.get("is_premium", False)) or (bool(target.get("is_premium", False)) if target else False)
+        if target:
+            await db.opisai_users.update_one(
+                {"device_id": user_id},
+                {"$set": {"count": new_count, "is_premium": is_premium}},
+            )
+            await db.opisai_users.delete_one({"device_id": device_id})
+        else:
+            await db.opisai_users.update_one(
+                {"device_id": device_id},
+                {"$set": {"device_id": user_id, "count": new_count, "is_premium": is_premium}},
+            )
+    # move history
+    await db.opisai_history.update_many(
+        {"device_id": device_id},
+        {"$set": {"device_id": user_id}},
+    )
+    # trim to 5
+    cursor = db.opisai_history.find({"device_id": user_id}, {"_id": 0}).sort("created_at", -1)
+    items = await cursor.to_list(1000)
+    if len(items) > 5:
+        keep = [it["id"] for it in items[:5]]
+        await db.opisai_history.delete_many({"device_id": user_id, "id": {"$nin": keep}})
+
+
+@api_router.get("/auth/me")
+async def auth_me(request: Request):
+    user = await require_user(request)
+    return {"user_id": user["user_id"], "email": user["email"], "name": user["name"], "picture": user.get("picture")}
+
+
+@api_router.post("/auth/logout")
+async def auth_logout(request: Request, response: Response):
+    token = request.cookies.get("session_token") or (
+        request.headers.get("Authorization", "")[7:]
+        if request.headers.get("Authorization", "").startswith("Bearer ")
+        else None
+    )
+    if token:
+        await db.user_sessions.delete_one({"session_token": token})
+    response.delete_cookie("session_token", path="/", samesite="none", secure=True)
+    return {"success": True}
+
+
+@api_router.post("/auth/link-device")
+async def link_device(req: LinkDeviceRequest, request: Request):
+    user = await require_user(request)
+    await migrate_device_to_user(req.device_id, user["user_id"])
+    return {"success": True}
 
 
 app.include_router(api_router)
