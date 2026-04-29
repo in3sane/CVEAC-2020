@@ -87,6 +87,7 @@ export default function RootLayout() {
         <Stack.Screen name="login" />
         <Stack.Screen name="result" />
         <Stack.Screen name="history" />
+        <Stack.Screen name="profile" />
       </Stack>
     </SafeAreaProvider>
   );

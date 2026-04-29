@@ -12,6 +12,7 @@ import {
   Alert,
   ActivityIndicator,
   Pressable,
+  Image,
 } from "react-native";import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -129,6 +130,7 @@ export default function Home() {
     setUser(null);
     router.replace("/login");
   };
+  void handleLogout;
 
   const remainingLabel = useMemo(() => {
     if (!usage) return "—";
@@ -199,10 +201,14 @@ export default function Home() {
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.iconBtn, { marginLeft: 8 }]}
-          onPress={handleLogout}
-          testID="logout-btn"
+          onPress={() => router.push("/profile")}
+          testID="profile-btn"
         >
-          <Ionicons name="log-out-outline" size={22} color="#0F172A" />
+          {user?.picture ? (
+            <Image source={{ uri: user.picture }} style={styles.avatarSmall} />
+          ) : (
+            <Ionicons name="person-circle-outline" size={26} color="#0F172A" />
+          )}
         </TouchableOpacity>
       </View>
 

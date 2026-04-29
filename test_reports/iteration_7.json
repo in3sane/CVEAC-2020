@@ -1,0 +1,51 @@
+{
+  "summary": "Frontend-only test of Profile screen (/profile) + Home profile-btn integration for OpisAI. 5/6 requested behaviours verified PASS. 1 real bug: Alert.alert logout confirm does NOT render on web (react-native-web multi-button Alert is a no-op), so tapping 'Odjavi se' does nothing on web and user is not logged out.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "app/profile.tsx handleLogout (Alert.alert)",
+        "issue": "On web, Alert.alert with 2 buttons ({text:'Odustani'},{text:'Odjavi se'}) does NOT display any confirm dialog (react-native-web doesn't render multi-button Alerts as window.confirm). Clicking profile-logout-btn fires nothing; user stays on /profile, no logout, no navigation to /login. Verified with explicit page.on('dialog') handler — no dialog event was emitted.",
+        "testID": "profile-logout-btn",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Profile -> Odjavi se -> /login (web)",
+        "issue": "Logout flow broken on web due to Alert.alert web limitation. Native iOS/Android will likely work, but web preview (which this app is served through) is blocked.",
+        "affected_testIDs": ["profile-logout-btn"]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "Alert.alert", "issue": "Not web-safe for confirm dialogs. Use Platform.OS === 'web' ? window.confirm(...) : Alert.alert(...), or a custom modal, for cross-platform logout confirmation."}
+    ]
+  },
+  "test_report_links": [],
+  "verified_passing": [
+    "Home: testID profile-btn present; old testID logout-btn removed.",
+    "Home profile-btn tap -> navigates to /profile (url change verified).",
+    "Profile screen renders profile-name='UI Test', profile-email='ui@test.com'. Avatar fallback with initials 'UT' rendered because user.picture=null (no profile-avatar <img>).",
+    "Non-premium user: upgrade-badge present, premium-badge absent, premium-dot absent. stat-count='0', stat-remaining='5'. Matches spec.",
+    "Premium user (seeded is_premium=true, count=3): premium-badge present, upgrade-badge absent, premium-dot present (green checkmark on avatar). stat-count='3', stat-remaining='∞'. Matches spec.",
+    "menu-history tap -> navigates to /history (url change verified)."
+  ],
+  "action_items": [
+    "Fix logout confirm on web: in /app/frontend/app/profile.tsx handleLogout, branch on Platform.OS. Example: if (Platform.OS === 'web') { if (window.confirm('Sigurno se želite odjaviti?')) { await logout(); router.replace('/login'); } } else { Alert.alert(...) }. Alternatively render a custom Modal with 'Odustani' / 'Odjavi se' buttons (more consistent UX).",
+    "Optional consistency: same pattern may need to be applied anywhere else Alert.alert is used with multiple buttons on web."
+  ],
+  "critical_code_review_comments": [
+    "profile.tsx is clean, uses StyleSheet, testIDs on all interactive/key info elements, touch targets >=44, no raw text outside Text.",
+    "_layout.tsx correctly registers 'profile' Stack.Screen and unauth redirect gates /profile behind login.",
+    "index.tsx uses handleLogout as dead code (assigned + `void handleLogout`); can be removed since logout is now on profile screen.",
+    "Alert.alert on web is a known RN-web limitation; same pattern is repeated in index.tsx for Stripe/PayPal success messages (single-button Alert) — those actually DO work on web (single-button Alert falls back to window.alert) so not an issue, but multi-button confirms won't."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not_tested", "frontend": "~83% (5/6 behaviours; logout-on-web broken)"},
+  "seed_data_creation": "Reused existing test user TEST_uifrontend_04d595eb / session token per /app/memory/test_credentials.md. Temporarily flipped opisai_users.is_premium to true (and count=3) to verify premium UI path, then restored to {is_premium:false, count:0}. No new persistent seed data.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "After fixing handleLogout to work on web (Platform.OS branch or custom modal), re-run the logout tap test: set auth (localStorage+cookie per /app/memory/test_credentials.md) -> /profile -> click [data-testid=profile-logout-btn] -> accept confirm -> expect URL to match **/login and localStorage opisai_session_token/opisai_user cleared. All other profile flows are green.",
+  "rca_of_issue": "Root cause: react-native-web's Alert.alert implementation only forwards to window.alert for single-button alerts. Multi-button Alert.alert calls are effectively a no-op on web (no native equivalent). In /app/frontend/app/profile.tsx:48 handleLogout calls Alert.alert with two buttons ({cancel}, {destructive:Odjavi se}), so on web no dialog renders and the destructive onPress (which performs logout() and router.replace('/login')) is never invoked. Reproduction: auth into app, tap profile-btn -> profile, tap profile-logout-btn -> nothing happens, URL stays /profile, session token remains in localStorage. Mitigation: on Platform.OS==='web' use window.confirm (quick fix) or render a custom Modal with Odustani/Odjavi se (nicer UX and avoids browser chrome)."
+}
