@@ -1,0 +1,64 @@
+{
+  "summary": "Retest of iteration_4 fixes. 2 of 3 claimed fixes are VERIFIED, 1 fix was NOT actually applied, and the Stripe status fallback still yields 502 (different RCA). Backend: 14/19 tests pass. Frontend: home renders cleanly, no JS errors, handleUnlock confirmed removed.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/unlock-premium/{device_id}",
+        "issue": "FIX NOT APPLIED. Endpoint at server.py:281-289 still has signature `async def unlock_premium(device_id: str)` with NO Request/auth dependency. Returns 200 + {success:true,is_premium:true} for ANY device_id without Authorization header. This is a free-premium backdoor. Required behavior per request: 401 without Bearer, 403 when device_id != user_id. Tests test_unlock_without_auth_returns_401 and test_unlock_with_wrong_device_id_returns_403 both FAIL with status 200.",
+        "priority": "CRITICAL"
+      },
+      {
+        "endpoint": "GET /api/payments/stripe/status/{session_id}",
+        "issue": "Still returns 502 in practice. Fallback to direct stripe SDK is implemented (server.py:488-498) but ALSO fails. Two distinct failure modes observed: (a) immediately after checkout creation: 502 'Stripe greška: get' (cryptic — likely the stripe_sdk.checkout.Session.retrieve call itself errors with a non-string exception that stringifies poorly); (b) 2-10s after creation: 502 'Stripe greška: Request req_xxx: No such checkout.session: cs_test_xxx' — both the emergent proxy (sc.get_checkout_status) and the raw stripe SDK fallback hit the SAME upstream `integrations.emergentagent.com/stripe/v1/checkout/sessions/{id}` endpoint (since STRIPE_API_KEY=sk_test_emergent points to the proxy) and the proxy returns 404 for sessions it just minted. Net effect on user: post-redirect polling on Home (?stripe_session_id=X) NEVER succeeds; premium can only be granted via /api/webhook/stripe.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "GET /api/payments/stripe/status/{session_id}",
+        "issue": "Cross-user 403 is unreachable in practice because the upstream 502 short-circuits before ownership check (test_status_blocks_cross_user_access fails with 502 instead of 403). Move the DB lookup + ownership check BEFORE the upstream call so cross-user enforcement works even when Stripe is degraded."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "Stripe post-redirect premium activation",
+        "issue": "pollStripeStatus loop in app/index.tsx will throw on every retry because /api/payments/stripe/status returns 502. User sees Alert 'Greška'. Premium is never auto-granted via polling — only via webhook (which requires Stripe webhook to be configured at integrations.emergentagent.com).",
+        "affected_testIDs": ["home-title", "usage-label"]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_payments.py",
+    "/app/test_reports/pytest/payments_results.xml"
+  ],
+  "action_items": [
+    "CRITICAL: Apply the unlock-premium auth fix to server.py:281. Change signature to `async def unlock_premium(device_id: str, request: Request)`, then `user = await require_user(request)` and `if user['user_id'] != device_id: raise HTTPException(403, 'Nije Vaš uređaj.')` BEFORE the DB writes. This was claimed-fixed in iteration_4 handoff but the diff was NOT applied to the file.",
+    "HIGH: Stripe status — the 'fallback to raw stripe SDK' is functionally a no-op because both code paths route through the same emergent proxy (which is the actual source of the 404/metadata problems). Two viable fixes: (1) Use the emergent proxy directly via httpx GET https://integrations.emergentagent.com/stripe/v1/checkout/sessions/{id} with Authorization: Bearer {STRIPE_API_KEY} and parse JSON manually (skipping pydantic). (2) Tolerate the 'No such checkout.session' transient — return {status:'pending',payment_status:'pending',is_premium:false} for that error so the frontend polling loop can keep retrying instead of throwing. Combine with (1): add retries with backoff, and only escalate to 502 after N failed attempts. Also fix the cryptic 'Stripe greška: get' error message — the inner exception isn't being formatted properly; use `f'{type(e2).__name__}: {e2}'` for clarity.",
+    "MEDIUM: Reorder stripe_status to do DB tx lookup + ownership check FIRST (so 403 works even when upstream is down).",
+    "LOW: Consider removing /api/unlock-premium entirely now that real Stripe+PayPal are wired — even with auth, it bypasses payment."
+  ],
+  "critical_code_review_comments": [
+    "server.py:281-289 unlock_premium has no auth — the iteration_4 action item was not applied. Quick fix is ~3 lines.",
+    "server.py:488-498 stripe SDK fallback uses same STRIPE_API_KEY (sk_test_emergent) which proxies via integrations.emergentagent.com — so the 'fallback' is not really a separate path. The original metadata-pydantic bug may be hidden but a different upstream failure (404/transient) now surfaces with same symptom (502). Effectively the iteration_4 'fix' did not address the user-facing breakage.",
+    "server.py:498 `raise HTTPException(status_code=502, detail=f'Stripe greška: {e2}')` — when e2 is a `stripe.error.InvalidRequestError`, str(e2) returns just the http_method ('get'). Use `getattr(e2,'user_message',None) or getattr(e2,'message',None) or repr(e2)` for useful detail.",
+    "frontend app/index.tsx is clean — handleUnlock + unlockPremium import successfully removed. unlockPremium is still exported from src/api.ts (108) but unused; can stay or be removed.",
+    "PaywallModal flow unchanged and works."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_payments.py (added TestLegacyUnlockAuthGated + TestStripeStatusFallback classes; replaced obsolete TestLegacyUnlock)"
+  ],
+  "success_rate": {
+    "backend": "73.7% (14/19 — 5 failures: 3 unlock-premium auth + 2 stripe status 502)",
+    "frontend": "100% (home renders, 0 console errors, handleUnlock cleanly removed)"
+  },
+  "seed_data_creation": "Reused /app/memory/test_credentials.md seeded user TEST_uifrontend_04d595eb (Bearer TEST_uifront_token_ae1bb7b321eb4aa4806e02c17eebe4a9). No new seed data created.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run `pytest /app/backend/tests/test_payments.py -v`. The 5 failing tests pinpoint the 2 unresolved bugs. To reproduce unlock-premium bug: `curl -X POST {EXPO_BACKEND_URL}/api/unlock-premium/anything` returns 200. To reproduce stripe-status: POST /api/payments/stripe/checkout (with Bearer) → take session_id → GET /api/payments/stripe/status/{session_id} (with Bearer) → 502 every time within a fresh session. Frontend is fine; do NOT re-test paywall UI rendering, that was already verified in iter_4 and is unchanged.",
+  "rca_of_issue": "Bug 1 (unlock-premium): server.py was edited to add auth-gating per iteration_4 plan, but the actual change is missing from the file (verified by viewing lines 281-289). Likely main agent edited a stale buffer or applied the patch elsewhere. Mitigation: add `request: Request` param + `user = await require_user(request)` + 403 check on device_id mismatch. Bug 2 (stripe status): the iter_4 fix added a try/except fallback to stripe_sdk.checkout.Session.retrieve. However, STRIPE_API_KEY is the emergent proxy key, so stripe_sdk also calls integrations.emergentagent.com under the hood. The original pydantic ValidationError on metadata may now be avoided in the rare case where the proxy returns immediately, but the more common failure mode (404 on freshly-minted session, possibly a propagation lag in the emergent proxy's stripe sandbox) was not anticipated. The fallback's exception path catches the 404 and re-raises 502, defeating the purpose. Real fix needs to (a) make the polling tolerant of transient 404 (return pending), and (b) move ownership check before upstream call so 403 enforcement still works."
+}

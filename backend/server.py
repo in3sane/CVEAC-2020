@@ -477,18 +477,32 @@ async def stripe_status(session_id: str, request: Request):
     user = await require_user(request)
     if not STRIPE_API_KEY:
         raise HTTPException(status_code=500, detail="Stripe nije konfiguriran.")
+
     sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
+    payment_status = None
+    status = None
     try:
         st: CheckoutStatusResponse = await sc.get_checkout_status(session_id)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Stripe greška: {e}")
+        payment_status = st.payment_status
+        status = st.status
+    except Exception:
+        # Fallback: emergentintegrations may fail Pydantic validation on Stripe metadata.
+        # Use the raw stripe SDK to read the status fields.
+        try:
+            import stripe as stripe_sdk
+            stripe_sdk.api_key = STRIPE_API_KEY
+            sess = stripe_sdk.checkout.Session.retrieve(session_id)
+            payment_status = sess.get("payment_status")
+            status = sess.get("status")
+        except Exception as e2:
+            raise HTTPException(status_code=502, detail=f"Stripe greška: {e2}")
 
     tx = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
     if tx and tx.get("user_id") != user["user_id"]:
         raise HTTPException(status_code=403, detail="Nije Vaša transakcija.")
 
-    update = {"status": st.status, "payment_status": st.payment_status}
-    if st.payment_status == "paid" and tx and not tx.get("processed"):
+    update = {"status": status, "payment_status": payment_status}
+    if payment_status == "paid" and tx and not tx.get("processed"):
         update["processed"] = True
         await db.opisai_users.update_one(
             {"device_id": user["user_id"]},
@@ -497,11 +511,9 @@ async def stripe_status(session_id: str, request: Request):
         )
     await db.payment_transactions.update_one({"session_id": session_id}, {"$set": update})
     return {
-        "status": st.status,
-        "payment_status": st.payment_status,
-        "amount_total": st.amount_total,
-        "currency": st.currency,
-        "is_premium": st.payment_status == "paid",
+        "status": status,
+        "payment_status": payment_status,
+        "is_premium": payment_status == "paid",
     }
 
 

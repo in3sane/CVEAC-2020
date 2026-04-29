@@ -176,23 +176,6 @@ export default function Home() {
     }
   };
 
-  const handleUnlock = async () => {
-    setUnlockLoading(true);
-    try {
-      const res = await unlockPremium(deviceId);
-      if (res.is_premium) {
-        const usg = await fetchUsage(deviceId);
-        setUsage(usg);
-        setPaywallOpen(false);
-        Alert.alert("Premium aktiviran", "Sada imate neograničeno generiranje.");
-      }
-    } catch (e: any) {
-      Alert.alert("Greška", e?.message || "Kupnja nije uspjela.");
-    } finally {
-      setUnlockLoading(false);
-    }
-  };
-
   const charCount = details.length;
 
   return (

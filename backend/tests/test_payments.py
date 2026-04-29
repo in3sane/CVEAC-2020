@@ -249,10 +249,45 @@ class TestPayPal:
         db.opisai_users.update_one({"device_id": USER_ID}, {"$set": {"is_premium": False}})
 
 
-# ===== Backward compat: legacy unlock-premium =====
-class TestLegacyUnlock:
-    def test_legacy_unlock_endpoint_still_exists(self):
+# ===== Legacy unlock-premium (now must be auth-gated) =====
+class TestLegacyUnlockAuthGated:
+    def test_unlock_without_auth_returns_401(self):
         r = requests.post(f"{BASE}/api/unlock-premium/TEST_legacy_device_{uuid.uuid4().hex[:6]}")
-        assert r.status_code == 200
-        d = r.json()
-        assert d.get("is_premium") is True
+        assert r.status_code == 401, f"expected 401, got {r.status_code}: {r.text}"
+
+    def test_unlock_with_wrong_device_id_returns_403(self, auth_headers):
+        # device_id != user_id -> should reject
+        r = requests.post(
+            f"{BASE}/api/unlock-premium/SOME_OTHER_DEVICE_{uuid.uuid4().hex[:6]}",
+            headers=auth_headers,
+        )
+        assert r.status_code == 403, f"expected 403, got {r.status_code}: {r.text}"
+
+    def test_unlock_with_matching_user_id_succeeds(self, auth_headers, db):
+        # ensure not premium first
+        db.opisai_users.update_one({"device_id": USER_ID}, {"$set": {"is_premium": False}}, upsert=True)
+        r = requests.post(f"{BASE}/api/unlock-premium/{USER_ID}", headers=auth_headers)
+        assert r.status_code == 200, f"got {r.status_code}: {r.text}"
+        assert r.json().get("is_premium") is True
+        # cleanup
+        db.opisai_users.update_one({"device_id": USER_ID}, {"$set": {"is_premium": False}})
+
+
+# ===== Stripe status fallback (must no longer 502) =====
+class TestStripeStatusFallback:
+    def test_status_does_not_502_for_valid_session(self, auth_headers):
+        # Create a session first
+        r = requests.post(
+            f"{BASE}/api/payments/stripe/checkout",
+            json={"origin_url": ORIGIN}, headers=auth_headers,
+        )
+        assert r.status_code == 200, r.text
+        sid = r.json()["session_id"]
+        # Status check must succeed (not 502 from pydantic ValidationError)
+        r2 = requests.get(f"{BASE}/api/payments/stripe/status/{sid}", headers=auth_headers)
+        assert r2.status_code == 200, f"expected 200, got {r2.status_code}: {r2.text}"
+        body = r2.json()
+        assert "status" in body
+        assert "payment_status" in body
+        assert "is_premium" in body
+        assert body["is_premium"] is False  # not paid yet
