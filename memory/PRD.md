@@ -7,50 +7,60 @@ Mobile Expo app that generates Croatian sales descriptions using OpenAI GPT-4o f
 - Frontend: Expo Router, React Native (TypeScript)
 - Backend: FastAPI + MongoDB (motor)
 - AI: GPT-4o via `emergentintegrations` (Emergent Universal LLM Key)
-- Auth: **Emergent-managed Google Login (mandatory)** — sessions stored as 7-day cookie + Bearer token
+- Auth: **Emergent-managed Google Login (mandatory)** — sessions as 7-day cookie + Bearer token
+- Payments: **Stripe + PayPal (sandbox)** — real €2.99 one-time unlock
 
-## Screens (file-based routing)
-- `app/login.tsx` – Login screen with "Prijava preko Google-a" (mandatory)
-- `app/index.tsx` – Home (ad type, title, multiline details w/ char counter, style, Generiraj opis)
-- `app/result.tsx` – Result (text card + Kopiraj tekst / Generiraj novi / Nazad)
-- `app/history.tsx` – Last 5 generated descriptions per user
-- `app/_layout.tsx` – Root layout: auth gate, OAuth callback handler, auth state pub/sub
+## Screens
+- `app/login.tsx` – Google Login (mandatory)
+- `app/index.tsx` – Home (form, paywall trigger, payment-redirect handler)
+- `app/result.tsx` – AI description, copy/regenerate/back
+- `app/history.tsx` – Last 5 descriptions per user
+- `app/_layout.tsx` – Auth gate, OAuth callback, auth state pub/sub
 
 ## API Endpoints
 **Auth**
-- `POST /api/auth/session` – exchange Emergent session_id for our session_token; auto-migrates device_id data on first login
-- `GET /api/auth/me` – validate cookie/Bearer, return user
-- `POST /api/auth/logout` – delete session, clear cookie
-- `POST /api/auth/link-device` – manual migration of device_id data into authenticated user
+- `POST /api/auth/session` – exchange Emergent session_id for session_token, auto-migrate device data
+- `GET /api/auth/me` – validate session
+- `POST /api/auth/logout`
+- `POST /api/auth/link-device`
 
 **Core**
-- `POST /api/generate` – {device_id|user_id, ad_type, style, title, details} → {text, item, usage}
-- `GET /api/usage/{id}` – returns count, free_limit (5), is_premium, remaining
-- `GET /api/history/{id}` – last 5 descriptions
-- `POST /api/unlock-premium/{id}` – **MOCKED** in-app purchase (Stripe/PayPal pending)
+- `POST /api/generate` – returns Croatian AI description (GPT-4o)
+- `GET /api/usage/{id}` – count, free_limit, is_premium, remaining
+- `GET /api/history/{id}` – last 5
 
-## Identity Model
-- Pre-login: `device_id` (AsyncStorage UUID) used as record key
-- Post-login: `user_id` (e.g. `user_<uuid12>`) replaces device_id; existing guest data is migrated automatically
-- `getIdentity()` helper returns user_id when logged in, otherwise device_id
+**Payments (real)**
+- `POST /api/payments/stripe/checkout` – creates Stripe session (server-side €2.99 EUR fixed)
+- `GET /api/payments/stripe/status/{session_id}` – polls Stripe with graceful pending fallback; ownership-checked
+- `POST /api/webhook/stripe` – idempotent webhook → marks user premium
+- `POST /api/payments/paypal/create-order` – sandbox PayPal order
+- `POST /api/payments/paypal/capture/{order_id}` – captures + marks premium
+- `POST /api/unlock-premium/{user_id}` – auth-gated legacy endpoint
+
+## Identity & Migration
+- Pre-login: device_id (AsyncStorage UUID)
+- Post-login: user_id replaces device_id; guest data migrated automatically on first sign-in
+- Premium status syncs cross-device via user_id
 
 ## Monetization
 - 5 free generations per user/device
-- Paywall popup after 5: 2.99€ unlock (currently MOCKED – activates premium flag)
-- Real Stripe + PayPal integration scheduled
+- Paywall: 2.99€ one-time unlock
+- 2 payment options: Stripe (card) and PayPal
+- Server-side amount enforcement (frontend cannot tamper)
+- payment_transactions collection tracks all attempts with idempotent processed flag
 
 ## MongoDB Collections
 - `users` – {user_id, email, name, picture, created_at}
-- `user_sessions` – {user_id, session_token, expires_at, created_at}
-- `opisai_users` – {device_id (key, may be user_id or device UUID), count, is_premium, created_at}
+- `user_sessions` – {user_id, session_token, expires_at}
+- `opisai_users` – {device_id, count, is_premium, created_at}
 - `opisai_history` – {id, device_id, ad_type, style, title, details, text, created_at} (auto-trimmed to 5)
+- `payment_transactions` – {id, provider, session_id, user_id, email, amount, currency, package_id, metadata, status, payment_status, processed, created_at}
 
 ## Env
-- `EMERGENT_LLM_KEY` (set in /app/backend/.env)
-- `FREE_LIMIT=5`
+- `EMERGENT_LLM_KEY`, `STRIPE_API_KEY=sk_test_emergent`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_API_BASE`, `FREE_LIMIT=5`
 
 ## Future Enhancements
-- Real payments: Stripe + PayPal (deferred per user request)
-- Profile screen with avatar, email, premium badge
-- Share buttons (direct to Marketplace/Njuškalo/Booking)
-- AI-generated cover image for the ad (cross-sell)
+- PayPal LIVE credentials (currently sandbox)
+- Profile screen (avatar, email, premium badge)
+- Share opis directly to Marketplace/Njuškalo/Booking
+- AI cover image (cross-sell opportunity)
