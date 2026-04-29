@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { Platform, View, ActivityIndicator } from "react-native";
 import * as React from "react";
 import { exchangeSessionId, getDeviceId, getStoredUser, authMe, setStoredUser } from "../src/api";
+import { registerAuthListener } from "../src/auth-state";
 
 export default function RootLayout() {
   const router = useRouter();
@@ -52,6 +53,12 @@ export default function RootLayout() {
       setAuthChecked(true);
     })();
   }, [router]);
+
+  // Subscribe to auth changes from logout/login
+  React.useEffect(() => {
+    registerAuthListener((v) => setAuthed(v));
+    return () => registerAuthListener(null);
+  }, []);
 
   // Enforce mandatory login: redirect to /login if not authenticated
   React.useEffect(() => {

@@ -1,0 +1,49 @@
+{
+  "summary": "RETEST of logout fix in OpisAI. All 6 critical retest scenarios PASS. The auth-state.ts pub/sub bridge between api.ts (notifyAuth) and _layout.tsx (registerAuthListener) successfully resolves the stale-layout-state bug from iteration_2. Logout now clears storage AND navigates to /login. Re-visiting / after logout correctly redirects back to /login. Google OAuth redirect URL is correct.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "Global styles (login.tsx, index.tsx)", "issue": "Console warning persists: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' Cosmetic only, no functional impact."},
+      {"component": "Packages", "issue": "Expo doctor still flags @react-native-async-storage/async-storage 3.0.2 (expected 2.2.0) and expo-clipboard 55.0.13 (expected ~8.0.8). Web build works; only affects native. Run `npx expo install --fix` if native build needed."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_auth_flows.py",
+    "/app/backend/tests/test_opisai_api.py",
+    "/app/test_reports/pytest/auth_results.xml",
+    "/app/test_reports/iteration_2.json"
+  ],
+  "action_items": [
+    "(Optional cosmetic) Replace deprecated shadow* props with boxShadow / RN equivalent.",
+    "(Optional) Run `npx expo install --fix` to align async-storage and expo-clipboard versions for native builds.",
+    "Logout fix is verified — no further action required for this bug."
+  ],
+  "critical_code_review_comments": [
+    "auth-state.ts is a clean minimal pub/sub. Single global listener slot is fine for one RootLayout, but if more subscribers ever need auth (e.g., a header component), refactor to a Set<Listener>. Not a blocker.",
+    "api.ts logout() correctly calls notifyAuth(false) AFTER clearing storage. exchangeSessionId() correctly calls notifyAuth(true) after persisting user. Symmetry is good.",
+    "_layout.tsx still has duplicate session_id-from-hash logic also present in login.tsx — DRY violation carried over from iter_2. Consider centralizing into a hook (useEmergentAuthCallback).",
+    "_layout.tsx unsubscribes listener on unmount with registerAuthListener(null); good. But because it's a single global slot, a parallel mount (e.g., Fast Refresh) could leave a stale listener; in practice harmless on web preview.",
+    "All auth endpoints continue to project away mongo `_id` (good)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (18/18 — re-confirmed from iteration_2)", "frontend": "100% (6/6 retest scenarios)"},
+  "seed_data_creation": "Re-seeded TEST_uifrontend_04d595eb / TEST_uifront_token_ae1bb7b321eb4aa4806e02c17eebe4a9 in test_database (the previous session_token had been deleted from user_sessions between iterations — likely because backend test_auth_flows.py cleanup fixtures swept TEST_-prefixed sessions). Refreshed expires_at to +7d. See /app/memory/test_credentials.md.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Logout regression fully fixed via auth-state.ts pub/sub. To repro the success path: seed cookie `session_token` + localStorage `opisai_user`+`opisai_session_token` with the values in /app/memory/test_credentials.md, navigate to /, click [data-testid=logout-btn] — URL must change to /login within 10s. If the seeded session is missing in mongo (backend test cleanups can wipe TEST_ rows), re-run the upsert in /app/auth_testing.md before UI testing. Use page.goto with wait_until='domcontentloaded' rather than 'networkidle' — Expo web has long-lived connections that prevent networkidle.",
+  "rca_of_issue": "RESOLVED. Previous RCA: handleLogout cleared storage + called router.replace('/login'), but RootLayout's local `authed=true` state caused the segments-effect to bounce user back to '/'. Fix verified: api.ts logout() now calls notifyAuth(false) AFTER clearing storage; _layout.tsx subscribes via registerAuthListener and setAuthed(false) on the notification, so the segments-effect now sees `!authed && inLogin` and stays put. Symmetric path on login: exchangeSessionId calls notifyAuth(true).",
+  "retest_results": {
+    "logout_clears_storage": "PASS",
+    "logout_navigates_to_login": "PASS (URL changed from / to /login)",
+    "login_screen_renders_after_logout": "PASS (google-login-btn visible)",
+    "revisit_root_after_logout_redirects_to_login": "PASS (cannot reach Home without auth)",
+    "google_login_btn_navigates_to_emergent_oauth": "PASS (https://auth.emergentagent.com/?redirect=https%3A%2F%2Fai-prodaja-hr.preview.emergentagent.com%2Flogin)",
+    "backend_apis_unchanged": "PASS (re-confirmed via /api/auth/me 200 with seeded bearer)"
+  }
+}

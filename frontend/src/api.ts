@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { notifyAuth } from "./auth-state";
 
 const DEVICE_ID_KEY = "opisai_device_id";
 const SESSION_TOKEN_KEY = "opisai_session_token";
@@ -124,6 +125,7 @@ export async function exchangeSessionId(sessionId: string, deviceId: string): Pr
   const data = await res.json();
   await setSessionToken(data.session_token);
   await setStoredUser(data.user);
+  notifyAuth(true);
   return data.user;
 }
 
@@ -144,4 +146,5 @@ export async function logout() {
   } catch {}
   await setSessionToken(null);
   await setStoredUser(null);
+  notifyAuth(false);
 }
