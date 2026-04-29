@@ -1,0 +1,127 @@
+{
+  "theme": "light",
+  "archetype": "Soft Utility (Archetype 3 & 4 blend)",
+  "design_philosophy": "Clean, modern mobile UI optimized for easy text generation. Minimalistic layout focusing on the form inputs and AI results. Pure white backgrounds with a striking blue primary color for CTAs, ensuring a professional yet approachable look.",
+  "colors": {
+    "primary": "#2563EB",
+    "primary_hover": "#1D4ED8",
+    "primary_active": "#1E40AF",
+    "background": "#FFFFFF",
+    "surface": "#F8FAFC",
+    "surface_hover": "#F1F5F9",
+    "text_primary": "#0F172A",
+    "text_secondary": "#64748B",
+    "border": "#E2E8F0",
+    "accent": "#3B82F6",
+    "success": "#10B981",
+    "warning": "#F59E0B",
+    "paywall_gradient": "bg-gradient-to-br from-blue-600 to-indigo-700"
+  },
+  "typography": {
+    "heading_font": "Outfit",
+    "body_font": "Figtree",
+    "h1": "text-3xl font-bold tracking-tight text-slate-900",
+    "h2": "text-2xl font-semibold tracking-tight text-slate-900",
+    "h3": "text-xl font-medium tracking-tight text-slate-900",
+    "body": "text-base text-slate-700 leading-relaxed",
+    "small": "text-sm text-slate-500",
+    "label": "text-sm font-semibold text-slate-800 uppercase tracking-wider mb-1.5 block"
+  },
+  "layout_and_spacing": {
+    "container": "w-full max-w-md mx-auto min-h-[100dvh] flex flex-col bg-white shadow-2xl overflow-hidden relative border-x border-slate-100",
+    "padding": "p-6",
+    "gap": "gap-5",
+    "border_radius": "rounded-2xl"
+  },
+  "components": {
+    "button": {
+      "primary": "w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-4 px-6 rounded-2xl transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 shadow-sm shadow-blue-600/20",
+      "secondary": "w-full bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold py-4 px-6 rounded-2xl transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2",
+      "outline": "w-full border-2 border-slate-200 hover:border-blue-600 hover:text-blue-600 text-slate-800 font-semibold py-4 px-6 rounded-2xl transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2",
+      "premium": "w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-4 px-6 rounded-2xl transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/30"
+    },
+    "input": "w-full bg-slate-50 border border-slate-200 text-slate-900 text-base rounded-2xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block p-4 transition-all outline-none placeholder:text-slate-400 font-medium",
+    "textarea": "w-full bg-slate-50 border border-slate-200 text-slate-900 text-base rounded-2xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block p-4 transition-all outline-none placeholder:text-slate-400 min-h-[140px] resize-none font-medium",
+    "card": "bg-white border border-slate-100 rounded-3xl p-6 shadow-[0_8px_30px_rgb(0,0,0,0.04)]",
+    "glass_panel": "bg-white/80 backdrop-blur-xl border border-white/40 shadow-xl rounded-3xl",
+    "dropdown": "w-full bg-slate-50 border border-slate-200 text-slate-900 text-base rounded-2xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 block p-4 transition-all outline-none appearance-none font-medium flex justify-between items-center"
+  },
+  "icons": {
+    "library": "lucide-react",
+    "usage": "Use stroke-width 2, size 24 for main actions, size 18 for inline icons."
+  },
+  "screens": {
+    "Home": {
+      "description": "Main screen for generating ad descriptions. Mobile-app styling with sticky bottom action.",
+      "layout": "Top navigation bar (Title + History Icon). Scrollable content area with stacked form inputs. Fixed bottom padding to accommodate sticky generate button.",
+      "features": [
+        "Header: Title 'OpisAI', Subtitle 'Napravi bolji oglas u nekoliko sekundi'",
+        "Dropdown: 'Odaberi vrstu oglasa' (Proizvod, Apartman, Booking, Airbnb, Auto)",
+        "Input: 'Naziv proizvoda, apartmana ili auta'",
+        "Textarea: 'Unesi detalje' with character counter and placeholder example",
+        "Dropdown: 'Odaberi stil' (Kratko i jasno, Profesionalno, Prodajno, Luksuzno, Turistički privlačno, Obiteljski, Premium)",
+        "Sticky Bottom Action: 'Generiraj opis' button (Sparkles icon) + Free generation counter below it ('3/5 besplatnih')"
+      ]
+    },
+    "Result": {
+      "description": "Displays the generated AI text with options to copy or regenerate.",
+      "layout": "Clean reading view. Title 'Tvoj AI opis'. Content inside a soft tinted card.",
+      "features": [
+        "Generated text displayed in a visually distinct card (e.g. bg-blue-50/50 border border-blue-100 rounded-3xl p-6)",
+        "Primary action: 'Kopiraj tekst' (Copy icon)",
+        "Secondary actions: 'Generiraj novi' (Refresh icon), 'Nazad' (Arrow Left icon)"
+      ]
+    },
+    "History": {
+      "description": "List of last 5 generated descriptions.",
+      "layout": "Vertical list view.",
+      "features": [
+        "Header with 'Povijest' and Back button.",
+        "List of up to 5 cards. Each card shows the Ad Type, Style, Date, and a truncated description.",
+        "Copy button on each card.",
+        "Empty state illustration/text if no history exists."
+      ]
+    },
+    "Paywall": {
+      "description": "Popup when user exceeds 5 free generations.",
+      "layout": "Bottom-sheet style modal or centered dialog with heavy backdrop blur (glassmorphism).",
+      "features": [
+        "Visual hook: Lock or Crown icon with gradient background",
+        "Title: 'Otključaj neograničeno generiranje'",
+        "Price: '2.99€' (large, bold typography)",
+        "Feature list: Neograničeni opisi, Svi stilovi pisanja, Bez reklama (with checkmarks)",
+        "Primary CTA: 'Kupi sada'",
+        "Close button (X) in top right"
+      ]
+    },
+    "Login": {
+      "description": "Authentication screen to access the app.",
+      "layout": "Centered layout, lots of negative space.",
+      "features": [
+        "App Logo/Title 'OpisAI'",
+        "Value proposition subtitle",
+        "Google Login button (Use FcGoogle from react-icons/fc)",
+        "Terms and privacy disclaimer"
+      ]
+    }
+  },
+  "media": {
+    "images": [
+      {
+        "category": "background_pattern",
+        "url": "https://images.unsplash.com/photo-1754806424644-091920f33989?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzR8MHwxfHNlYXJjaHwzfHxhYnN0cmFjdCUyMGJsdWUlMjBncmFkaWVudCUyMG1vZGVybiUyMG1pbmltYWxpc3RpYyUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzc3NDYyODQxfDA&ixlib=rb-4.1.0&q=85",
+        "description": "Subtle modern blue gradient to use as a very low opacity (5%) background texture or inside the paywall header"
+      }
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Install 'react-icons' via yarn for the Google logo (FcGoogle).",
+    "Install '@heroicons/react' or use 'lucide-react' for crisp mobile UI icons.",
+    "Build this as a Mobile Web App: Use `<div className='w-full max-w-md mx-auto min-h-screen relative shadow-2xl overflow-hidden'>` to simulate a phone frame on desktop.",
+    "Do NOT use 'Inter' for headings. Ensure Google Fonts 'Outfit' and 'Figtree' are imported and applied.",
+    "Mock all backend functionality. Use setTimeout to simulate the AI generation delay.",
+    "Use a 'useState' counter initialized at 0 to track generations. When it reaches 5, block the 'Generiraj' action and trigger the Paywall dialog.",
+    "For the Dropdowns, you can use HTML `<select>` styled natively OR Shadcn UI `Select` components, but ensure they are large and tap-friendly (min 48px height).",
+    "Add 'data-testid' to all interactive elements, e.g. 'generate-btn', 'copy-btn', 'ad-type-select'."
+  ]
+}
