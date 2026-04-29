@@ -15,6 +15,7 @@ Mobile Expo app that generates Croatian sales descriptions using OpenAI GPT-4o f
 - `app/index.tsx` – Home (form, paywall trigger, payment-redirect handler)
 - `app/result.tsx` – AI description, copy/regenerate/back
 - `app/history.tsx` – Last 5 descriptions per user
+- `app/profile.tsx` – Avatar, name, email, **Premium ✓ badge** (or upgrade pill), stats (count + remaining), logout
 - `app/_layout.tsx` – Auth gate, OAuth callback, auth state pub/sub
 
 ## API Endpoints
