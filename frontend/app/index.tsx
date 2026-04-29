@@ -130,7 +130,7 @@ export default function Home() {
     setUser(null);
     router.replace("/login");
   };
-  void handleLogout;
+  void handleLogout; void user;
 
   const remainingLabel = useMemo(() => {
     if (!usage) return "—";

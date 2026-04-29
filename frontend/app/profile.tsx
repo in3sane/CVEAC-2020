@@ -8,6 +8,7 @@ import {
   Image,
   Alert,
   ActivityIndicator,
+  Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -45,17 +46,18 @@ export default function Profile() {
   }, []);
 
   const handleLogout = async () => {
-    Alert.alert("Odjava", "Sigurno se želite odjaviti?", [
-      { text: "Odustani", style: "cancel" },
-      {
-        text: "Odjavi se",
-        style: "destructive",
-        onPress: async () => {
-          await logout();
-          router.replace("/login");
-        },
-      },
-    ]);
+    const confirmed =
+      Platform.OS === "web" && typeof window !== "undefined"
+        ? window.confirm("Sigurno se želite odjaviti?")
+        : await new Promise<boolean>((resolve) => {
+            Alert.alert("Odjava", "Sigurno se želite odjaviti?", [
+              { text: "Odustani", style: "cancel", onPress: () => resolve(false) },
+              { text: "Odjavi se", style: "destructive", onPress: () => resolve(true) },
+            ]);
+          });
+    if (!confirmed) return;
+    await logout();
+    router.replace("/login");
   };
 
   const initials = user?.name

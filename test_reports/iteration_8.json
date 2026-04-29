@@ -1,0 +1,28 @@
+{
+  "summary": "Frontend-only retest of Profile screen logout fix on web (iter_7 -> iter_8). All 3 requested behaviours PASS. The Platform.OS==='web' branch using window.confirm() correctly resolves the previous Alert.alert no-op on react-native-web. Logout flow now fully works on web.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [],
+  "verified_passing": [
+    "TEST 1 (accept logout on web): /profile -> click profile-logout-btn -> window.confirm 'Sigurno se želite odjaviti?' rendered -> accept -> POST /api/auth/logout 200 -> localStorage.opisai_session_token=null, localStorage.opisai_user=null, session_token cookie cleared, URL navigated to /login. Verified.",
+    "TEST 2 (cancel logout on web): /profile -> click profile-logout-btn -> window.confirm rendered -> dismiss -> URL stays /profile, session_token preserved in both localStorage and cookie, opisai_user preserved, profile-logout-btn still visible. Verified.",
+    "TEST 3 (other Profile features): profile-name='UI Test', profile-email='ui@test.com', avatar fallback initials 'UT' rendered (no profile-avatar img since picture=null), upgrade-badge present + premium-badge absent + premium-dot absent (non-premium user), stat-count='0' / stat-remaining='5', menu-history tap navigates to /history. Verified."
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Fix in /app/frontend/app/profile.tsx handleLogout (lines 48-61) is correct and minimal: Promise wraps Alert.alert for native, window.confirm short-circuits on web. typeof window !== 'undefined' guard is appropriate for SSR safety.",
+    "No further changes needed for this bug. Note: same Platform.OS branch pattern should be applied if any future multi-button Alert.alert confirms are added elsewhere (currently only single-button Alerts remain in index.tsx, which DO render on web)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not_tested", "frontend": "100% (3/3 behaviours)"},
+  "seed_data_creation": "Re-upserted user_sessions doc for TEST_uifrontend_04d595eb / TEST_uifront_token_ae1bb7b321eb4aa4806e02c17eebe4a9 (expires_at +7d) once during testing because TEST 1's successful logout deleted the seeded session in mongo. Test user opisai_users state preserved (is_premium=false, count=0). No new persistent seed data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Logout web flow is fully fixed and verified. If TEST 1 is re-run, the seeded session in user_sessions will be deleted by /api/auth/logout — re-seed via mongosh upsert before subsequent runs (see iteration_8.json seed_data_creation).",
+  "rca_of_issue": "Original RCA (iter_7): react-native-web's Alert.alert is a no-op for multi-button confirms. Fix applied in iter_8: Platform.OS branch — on web use window.confirm() (returns boolean synchronously), on native wrap Alert.alert in a Promise that resolves false (cancel) / true (destructive). Confirmed via Playwright dialog hook that a 'confirm' dialog with the expected message is now emitted on web, and accept/dismiss behave correctly with logout() + router.replace('/login') only firing on accept."
+}
