@@ -111,6 +111,56 @@ export async function unlockPremium(id: string) {
   return res.json() as Promise<{ success: boolean; is_premium: boolean }>;
 }
 
+export async function startStripeCheckout(originUrl: string): Promise<{ url: string; session_id: string }> {
+  const res = await fetch(`${API}/payments/stripe/checkout`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...(await authHeaders()) },
+    body: JSON.stringify({ origin_url: originUrl }),
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    throw new Error(d.detail || "Stripe greška.");
+  }
+  return res.json();
+}
+
+export async function pollStripeStatus(sessionId: string) {
+  const res = await fetch(`${API}/payments/stripe/status/${sessionId}`, {
+    credentials: "include",
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error("Stripe status greška.");
+  return res.json() as Promise<{ status: string; payment_status: string; is_premium: boolean }>;
+}
+
+export async function startPaypalCheckout(originUrl: string): Promise<{ url: string; order_id: string }> {
+  const res = await fetch(`${API}/payments/paypal/create-order`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...(await authHeaders()) },
+    body: JSON.stringify({ origin_url: originUrl }),
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    throw new Error(d.detail || "PayPal greška.");
+  }
+  return res.json();
+}
+
+export async function capturePaypal(orderId: string) {
+  const res = await fetch(`${API}/payments/paypal/capture/${orderId}`, {
+    method: "POST",
+    credentials: "include",
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    throw new Error(d.detail || "PayPal capture greška.");
+  }
+  return res.json() as Promise<{ status: string; is_premium: boolean }>;
+}
+
 export async function exchangeSessionId(sessionId: string, deviceId: string): Promise<AuthUser> {
   const res = await fetch(`${API}/auth/session`, {
     method: "POST",

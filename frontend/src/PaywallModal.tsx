@@ -1,15 +1,62 @@
-import React from "react";
-import { Modal, View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from "react-native";
+import React, { useState } from "react";
+import {
+  Modal,
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ActivityIndicator,
+  ScrollView,
+  Platform,
+  Alert,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { startStripeCheckout, startPaypalCheckout } from "./api";
 
 type Props = {
   visible: boolean;
-  loading?: boolean;
   onClose: () => void;
-  onUnlock: () => void;
+  onSuccess?: () => void;
 };
 
-export default function PaywallModal({ visible, loading, onClose, onUnlock }: Props) {
+export default function PaywallModal({ visible, onClose }: Props) {
+  const [loading, setLoading] = useState<"stripe" | "paypal" | null>(null);
+
+  const originUrl = () => {
+    if (Platform.OS === "web" && typeof window !== "undefined") return window.location.origin;
+    return process.env.EXPO_PUBLIC_BACKEND_URL || "";
+  };
+
+  const goTo = (url: string) => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.location.href = url;
+    } else {
+      Alert.alert("Plaćanje", "Otvorite poveznicu u browseru za nastavak:\n" + url);
+    }
+  };
+
+  const handleStripe = async () => {
+    setLoading("stripe");
+    try {
+      const { url } = await startStripeCheckout(originUrl());
+      goTo(url);
+    } catch (e: any) {
+      Alert.alert("Greška", e?.message || "Stripe greška.");
+      setLoading(null);
+    }
+  };
+
+  const handlePaypal = async () => {
+    setLoading("paypal");
+    try {
+      const { url } = await startPaypalCheckout(originUrl());
+      goTo(url);
+    } catch (e: any) {
+      Alert.alert("Greška", e?.message || "PayPal greška.");
+      setLoading(null);
+    }
+  };
+
   return (
     <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -19,44 +66,63 @@ export default function PaywallModal({ visible, loading, onClose, onUnlock }: Pr
           </TouchableOpacity>
 
           <ScrollView contentContainerStyle={{ paddingTop: 4 }} showsVerticalScrollIndicator={false}>
-          <View style={styles.iconWrap}>
-            <Ionicons name="lock-closed" size={36} color="#FFFFFF" />
-          </View>
+            <View style={styles.iconWrap}>
+              <Ionicons name="lock-closed" size={36} color="#FFFFFF" />
+            </View>
 
-          <Text style={styles.title}>Otključaj neograničeno generiranje</Text>
-          <Text style={styles.price}>2.99€</Text>
-          <Text style={styles.subtitle}>Jednokratna kupnja, bez pretplate</Text>
+            <Text style={styles.title}>Otključaj neograničeno generiranje</Text>
+            <Text style={styles.price}>2.99€</Text>
+            <Text style={styles.subtitle}>Jednokratna kupnja, bez pretplate</Text>
 
-          <View style={styles.features}>
-            {[
-              "Neograničeni opisi",
-              "Svi stilovi pisanja",
-              "Bez ograničenja i reklama",
-              "Pohrana povijesti opisa",
-            ].map((f) => (
-              <View key={f} style={styles.featureRow}>
-                <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-                <Text style={styles.featureText}>{f}</Text>
-              </View>
-            ))}
-          </View>
+            <View style={styles.features}>
+              {[
+                "Neograničeni opisi",
+                "Svi stilovi pisanja",
+                "Bez ograničenja i reklama",
+                "Pohrana povijesti opisa",
+              ].map((f) => (
+                <View key={f} style={styles.featureRow}>
+                  <Ionicons name="checkmark-circle" size={20} color="#10B981" />
+                  <Text style={styles.featureText}>{f}</Text>
+                </View>
+              ))}
+            </View>
 
-          <TouchableOpacity
-            style={[styles.cta, loading && { opacity: 0.7 }]}
-            onPress={onUnlock}
-            disabled={loading}
-            testID="paywall-buy-btn"
-          >
-            {loading ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.ctaText}>Kupi sada za 2.99€</Text>
-            )}
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.cta, loading === "stripe" && { opacity: 0.7 }]}
+              onPress={handleStripe}
+              disabled={loading !== null}
+              testID="pay-stripe-btn"
+            >
+              {loading === "stripe" ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <Ionicons name="card" size={20} color="#FFFFFF" />
+                  <Text style={styles.ctaText}>Plati karticom (Stripe)</Text>
+                </>
+              )}
+            </TouchableOpacity>
 
-          <Text style={styles.disclaimer}>
-            Plaćanje će biti omogućeno uskoro (Stripe / PayPal). Trenutno: aktivacija u demo modu.
-          </Text>
+            <TouchableOpacity
+              style={[styles.paypalBtn, loading === "paypal" && { opacity: 0.7 }]}
+              onPress={handlePaypal}
+              disabled={loading !== null}
+              testID="pay-paypal-btn"
+            >
+              {loading === "paypal" ? (
+                <ActivityIndicator color="#003087" />
+              ) : (
+                <>
+                  <Ionicons name="logo-paypal" size={20} color="#003087" />
+                  <Text style={styles.paypalText}>Plati PayPal-om</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <Text style={styles.disclaimer}>
+              Sigurno plaćanje preko Stripe / PayPal. Bit ćete preusmjereni za dovršetak kupnje.
+            </Text>
           </ScrollView>
         </View>
       </View>
@@ -73,7 +139,7 @@ const styles = StyleSheet.create({
     padding: 24,
     paddingTop: 28,
     paddingBottom: 36,
-    maxHeight: "90%",
+    maxHeight: "92%",
   },
   close: { position: "absolute", top: 16, right: 16, padding: 8, zIndex: 5 },
   iconWrap: {
@@ -90,13 +156,7 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
   },
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#0F172A",
-    textAlign: "center",
-    marginBottom: 8,
-  },
+  title: { fontSize: 22, fontWeight: "700", color: "#0F172A", textAlign: "center", marginBottom: 8 },
   price: { fontSize: 42, fontWeight: "800", color: "#2563EB", textAlign: "center" },
   subtitle: { fontSize: 14, color: "#64748B", textAlign: "center", marginBottom: 20 },
   features: { gap: 12, marginBottom: 24 },
@@ -107,11 +167,27 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderRadius: 18,
     alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 8,
     shadowColor: "#2563EB",
     shadowOpacity: 0.25,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
   },
   ctaText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
-  disclaimer: { fontSize: 11, color: "#94A3B8", textAlign: "center", marginTop: 12 },
+  paypalBtn: {
+    backgroundColor: "#FFC439",
+    borderColor: "#003087",
+    borderWidth: 1,
+    paddingVertical: 16,
+    borderRadius: 18,
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 12,
+  },
+  paypalText: { color: "#003087", fontSize: 16, fontWeight: "700" },
+  disclaimer: { fontSize: 11, color: "#94A3B8", textAlign: "center", marginTop: 14 },
 });

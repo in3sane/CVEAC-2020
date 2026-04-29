@@ -12,6 +12,12 @@ from datetime import datetime, timezone, timedelta
 import httpx
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
+from emergentintegrations.payments.stripe.checkout import (
+    StripeCheckout,
+    CheckoutSessionRequest,
+    CheckoutSessionResponse,
+    CheckoutStatusResponse,
+)
 
 
 ROOT_DIR = Path(__file__).parent
@@ -24,6 +30,13 @@ db = client[os.environ['DB_NAME']]
 
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY')
 FREE_LIMIT = int(os.environ.get('FREE_LIMIT', '5'))
+STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY')
+PAYPAL_CLIENT_ID = os.environ.get('PAYPAL_CLIENT_ID')
+PAYPAL_CLIENT_SECRET = os.environ.get('PAYPAL_CLIENT_SECRET')
+PAYPAL_API_BASE = os.environ.get('PAYPAL_API_BASE', 'https://api-m.sandbox.paypal.com')
+
+# Fixed packages — never accept amounts from frontend
+PREMIUM_PACKAGE = {"id": "premium_unlock", "amount": 2.99, "currency": "eur", "label": "OpisAI Premium"}
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
@@ -405,6 +418,225 @@ async def link_device(req: LinkDeviceRequest, request: Request):
     user = await require_user(request)
     await migrate_device_to_user(req.device_id, user["user_id"])
     return {"success": True}
+
+
+@api_router.post("/payments/stripe/checkout")
+async def stripe_checkout(payload: dict, request: Request):
+    """Create Stripe Checkout session for €2.99 premium unlock. Requires auth."""
+    user = await require_user(request)
+    origin_url = (payload or {}).get("origin_url")
+    if not origin_url:
+        raise HTTPException(status_code=400, detail="Nedostaje origin_url.")
+    if not STRIPE_API_KEY:
+        raise HTTPException(status_code=500, detail="Stripe nije konfiguriran.")
+
+    host_url = str(request.base_url).rstrip("/")
+    webhook_url = f"{host_url}/api/webhook/stripe"
+    sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+
+    success_url = f"{origin_url}/?stripe_session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{origin_url}/"
+    metadata = {
+        "user_id": user["user_id"],
+        "email": user["email"],
+        "package_id": PREMIUM_PACKAGE["id"],
+    }
+    req = CheckoutSessionRequest(
+        amount=float(PREMIUM_PACKAGE["amount"]),
+        currency=PREMIUM_PACKAGE["currency"],
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata=metadata,
+    )
+    try:
+        session: CheckoutSessionResponse = await sc.create_checkout_session(req)
+    except Exception as e:
+        logger.exception("stripe checkout create failed")
+        raise HTTPException(status_code=502, detail=f"Stripe greška: {e}")
+
+    await db.payment_transactions.insert_one({
+        "id": str(uuid.uuid4()),
+        "provider": "stripe",
+        "session_id": session.session_id,
+        "user_id": user["user_id"],
+        "email": user["email"],
+        "amount": PREMIUM_PACKAGE["amount"],
+        "currency": PREMIUM_PACKAGE["currency"],
+        "package_id": PREMIUM_PACKAGE["id"],
+        "metadata": metadata,
+        "status": "initiated",
+        "payment_status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "processed": False,
+    })
+    return {"url": session.url, "session_id": session.session_id}
+
+
+@api_router.get("/payments/stripe/status/{session_id}")
+async def stripe_status(session_id: str, request: Request):
+    user = await require_user(request)
+    if not STRIPE_API_KEY:
+        raise HTTPException(status_code=500, detail="Stripe nije konfiguriran.")
+    sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
+    try:
+        st: CheckoutStatusResponse = await sc.get_checkout_status(session_id)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Stripe greška: {e}")
+
+    tx = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
+    if tx and tx.get("user_id") != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Nije Vaša transakcija.")
+
+    update = {"status": st.status, "payment_status": st.payment_status}
+    if st.payment_status == "paid" and tx and not tx.get("processed"):
+        update["processed"] = True
+        await db.opisai_users.update_one(
+            {"device_id": user["user_id"]},
+            {"$set": {"is_premium": True, "device_id": user["user_id"]}},
+            upsert=True,
+        )
+    await db.payment_transactions.update_one({"session_id": session_id}, {"$set": update})
+    return {
+        "status": st.status,
+        "payment_status": st.payment_status,
+        "amount_total": st.amount_total,
+        "currency": st.currency,
+        "is_premium": st.payment_status == "paid",
+    }
+
+
+@api_router.post("/webhook/stripe")
+async def stripe_webhook(request: Request):
+    if not STRIPE_API_KEY:
+        return {"received": True}
+    body = await request.body()
+    sig = request.headers.get("Stripe-Signature", "")
+    sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
+    try:
+        evt = await sc.handle_webhook(body, sig)
+    except Exception as e:
+        logger.warning(f"stripe webhook error: {e}")
+        return {"received": True}
+    if evt.payment_status == "paid" and evt.session_id:
+        tx = await db.payment_transactions.find_one({"session_id": evt.session_id}, {"_id": 0})
+        if tx and not tx.get("processed"):
+            await db.payment_transactions.update_one(
+                {"session_id": evt.session_id},
+                {"$set": {"processed": True, "payment_status": "paid", "status": "complete"}},
+            )
+            user_id = tx.get("user_id")
+            if user_id:
+                await db.opisai_users.update_one(
+                    {"device_id": user_id},
+                    {"$set": {"is_premium": True, "device_id": user_id}},
+                    upsert=True,
+                )
+    return {"received": True}
+
+
+# ===== PayPal =====
+async def paypal_access_token() -> str:
+    if not PAYPAL_CLIENT_ID or not PAYPAL_CLIENT_SECRET:
+        raise HTTPException(status_code=500, detail="PayPal nije konfiguriran.")
+    async with httpx.AsyncClient(timeout=15.0) as cli:
+        r = await cli.post(
+            f"{PAYPAL_API_BASE}/v1/oauth2/token",
+            auth=(PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET),
+            data={"grant_type": "client_credentials"},
+            headers={"Accept": "application/json"},
+        )
+    if r.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"PayPal auth greška: {r.text}")
+    return r.json()["access_token"]
+
+
+@api_router.post("/payments/paypal/create-order")
+async def paypal_create(payload: dict, request: Request):
+    user = await require_user(request)
+    origin_url = (payload or {}).get("origin_url")
+    if not origin_url:
+        raise HTTPException(status_code=400, detail="Nedostaje origin_url.")
+    token = await paypal_access_token()
+    body = {
+        "intent": "CAPTURE",
+        "purchase_units": [{
+            "reference_id": user["user_id"],
+            "description": PREMIUM_PACKAGE["label"],
+            "amount": {
+                "currency_code": PREMIUM_PACKAGE["currency"].upper(),
+                "value": f"{float(PREMIUM_PACKAGE['amount']):.2f}",
+            },
+        }],
+        "application_context": {
+            "brand_name": "OpisAI",
+            "user_action": "PAY_NOW",
+            "return_url": f"{origin_url}/",
+            "cancel_url": f"{origin_url}/",
+        },
+    }
+    async with httpx.AsyncClient(timeout=15.0) as cli:
+        r = await cli.post(
+            f"{PAYPAL_API_BASE}/v2/checkout/orders",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json=body,
+        )
+    if r.status_code not in (200, 201):
+        raise HTTPException(status_code=502, detail=f"PayPal greška: {r.text}")
+    data = r.json()
+    order_id = data["id"]
+    approve = next((l["href"] for l in data.get("links", []) if l.get("rel") == "approve"), None)
+    if not approve:
+        raise HTTPException(status_code=502, detail="PayPal approve link nedostaje.")
+
+    await db.payment_transactions.insert_one({
+        "id": str(uuid.uuid4()),
+        "provider": "paypal",
+        "session_id": order_id,
+        "user_id": user["user_id"],
+        "email": user["email"],
+        "amount": PREMIUM_PACKAGE["amount"],
+        "currency": PREMIUM_PACKAGE["currency"],
+        "package_id": PREMIUM_PACKAGE["id"],
+        "metadata": {"user_id": user["user_id"]},
+        "status": "initiated",
+        "payment_status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "processed": False,
+    })
+    return {"url": approve, "order_id": order_id}
+
+
+@api_router.post("/payments/paypal/capture/{order_id}")
+async def paypal_capture(order_id: str, request: Request):
+    user = await require_user(request)
+    tx = await db.payment_transactions.find_one({"session_id": order_id, "provider": "paypal"}, {"_id": 0})
+    if tx and tx.get("user_id") != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Nije Vaša transakcija.")
+
+    token = await paypal_access_token()
+    async with httpx.AsyncClient(timeout=15.0) as cli:
+        r = await cli.post(
+            f"{PAYPAL_API_BASE}/v2/checkout/orders/{order_id}/capture",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        )
+    if r.status_code not in (200, 201):
+        # Idempotency: if already captured, status will say so
+        if "ORDER_ALREADY_CAPTURED" not in r.text:
+            raise HTTPException(status_code=502, detail=f"PayPal capture greška: {r.text}")
+    data = r.json() if r.content else {}
+    status = data.get("status", "COMPLETED")
+    paid = status == "COMPLETED"
+
+    update = {"status": status.lower(), "payment_status": "paid" if paid else "pending"}
+    if paid and tx and not tx.get("processed"):
+        update["processed"] = True
+        await db.opisai_users.update_one(
+            {"device_id": user["user_id"]},
+            {"$set": {"is_premium": True, "device_id": user["user_id"]}},
+            upsert=True,
+        )
+    await db.payment_transactions.update_one({"session_id": order_id}, {"$set": update})
+    return {"status": status, "is_premium": paid}
 
 
 app.include_router(api_router)

@@ -1,0 +1,58 @@
+{
+  "summary": "Tested real Stripe + PayPal €2.99 in-app purchase integration in OpisAI. 14/16 backend tests PASS. Paywall UI fully functional — both [pay-stripe-btn] and [pay-paypal-btn] render and call correct endpoints with origin_url=window.location.origin. Stripe checkout creates a real Stripe session via emergentintegrations (sk_test_emergent), and PayPal sandbox returns approve URL. CRITICAL ISSUE: GET /api/payments/stripe/status/{session_id} returns 502 because emergentintegrations CheckoutStatusResponse pydantic model rejects Stripe metadata field (StripeObject vs dict). This breaks the post-payment polling flow on Home (?stripe_session_id=X handler) — premium will not be auto-activated after a real Stripe success.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/payments/stripe/status/{session_id}", "issue": "Returns 502 'Stripe greška: 1 validation error for CheckoutStatusResponse — metadata Input should be a valid dictionary [type=dict_type, input_value=<StripeObject ...>]'. The emergentintegrations library mis-models metadata as dict but Stripe SDK returns a StripeObject. As a result, Home's post-Stripe redirect polling loop in app/index.tsx will throw on every retry and premium grant via status endpoint never fires (only the webhook path can grant). Also, cross-user 403 check is unreachable because the validation error short-circuits before ownership check.", "priority": "HIGH"},
+      {"endpoint": "GET /api/payments/stripe/status/{session_id}", "issue": "Secondary 'No such checkout.session' 404→502 observed for some sessions immediately after creation — possibly transient sk_test_emergent quirk; not consistently reproducible.", "priority": "MEDIUM"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/payments/stripe/checkout", "issue": "Accepts payload as raw `dict` (no Pydantic). Extra fields like amount/currency are silently ignored (verified — backend correctly forces 2.99 EUR), but using a typed model would be safer."},
+      {"endpoint": "POST /api/payments/paypal/create-order", "issue": "Same — payload is raw dict; consider PaypalCreateOrderRequest Pydantic model for stricter validation."},
+      {"endpoint": "POST /api/webhook/stripe", "issue": "Always returns {received:true} even on signature/parse failures. Acceptable for retry semantics, but no observability — log line is at WARNING level only."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Stripe post-redirect premium activation", "issue": "When user lands on Home with ?stripe_session_id=X, app/index.tsx polls pollStripeStatus() up to 6× — every call will throw because of backend 502 (see backend critical). User will only get premium if Stripe webhook path fires.", "affected_testIDs": ["home-title", "usage-label"]}
+    ],
+    "design_issues": [
+      {"screen": "PaywallModal", "issues": ["Renders correctly: title, 2.99€ price, 4 feature bullets, Stripe blue CTA, yellow PayPal CTA, close X. Touch targets ≥44px. Mobile viewport 390×844 displays cleanly."]}
+    ],
+    "react_native_issues": [
+      {"component": "app/index.tsx", "issue": "Dead code — handleUnlock() function (lines 179-194) references undefined unlockPremium and setUnlockLoading. It is never called (paywall now uses Stripe/PayPal). Will NOT compile-error in Metro because the function body is reachable at runtime only if invoked, but TypeScript strict mode would flag it. Recommend removing handleUnlock() entirely."},
+      {"component": "Multiple components", "issue": "Console warning persists: 'shadow* style props are deprecated. Use boxShadow.' Cosmetic only."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_payments.py",
+    "/app/test_reports/pytest/payments_results.xml",
+    "/app/backend/tests/test_auth_flows.py",
+    "/app/backend/tests/test_opisai_api.py"
+  ],
+  "action_items": [
+    "HIGH: Fix /api/payments/stripe/status/{session_id} — wrap sc.get_checkout_status(session_id) and tolerate the metadata validation error. Workaround: catch the pydantic ValidationError, extract status/payment_status fields manually from Stripe SDK response, and proceed. OR: skip pydantic and use raw stripe SDK directly for status retrieval. Without this fix, Stripe success URL flow does NOT grant premium via polling — only webhook grants, which depends on Stripe CLI/dashboard webhook being configured.",
+    "MEDIUM: Remove dead `handleUnlock`/`unlockPremium` references from app/index.tsx (lines 179-194). They reference undefined symbols.",
+    "LOW: Replace dict payloads on payment endpoints with Pydantic models (CheckoutCreateRequest, PaypalCreateRequest).",
+    "LOW: Add structured logging to /api/webhook/stripe for paid events (currently only warns on errors, no INFO on successful processing)."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 662 lines — approaching the 700-line split threshold. Recommend extracting payments routes into /app/backend/routes/payments.py.",
+    "stripe_checkout endpoint correctly enforces server-side amount/currency from PREMIUM_PACKAGE constant — frontend cannot tamper. Verified by test_amount_not_taken_from_frontend (passed).",
+    "paypal_create_order correctly uses sandbox PAYPAL_API_BASE and OAuth client_credentials grant — verified live against api-m.sandbox.paypal.com (200 OK with real order_id and approve URL).",
+    "Idempotency on PayPal capture is implemented via `not tx.get('processed')` check — good pattern. But the second capture call returns status='COMPLETED' from PayPal's ORDER_ALREADY_CAPTURED text-match, which is fragile; consider parsing PayPal's structured error.",
+    "Cross-user 403 enforcement exists in both stripe_status and paypal_capture — good. (Could not verify Stripe path due to upstream 502, but PayPal path verified at 403.)",
+    "Mongo `_id` excluded with {'_id':0} in all reads — good.",
+    "Legacy /api/unlock-premium/{device_id} endpoint still exists and grants premium with no auth — this is intentional backward-compat per request, BUT it is an UNAUTHENTICATED premium-grant backdoor. Anyone hitting POST /api/unlock-premium/<any_device_id> gets premium for that device for free. Recommend removing it now that real payments are wired, OR adding auth + rate-limiting.",
+    "PaywallModal uses real testIDs (paywall-modal, paywall-close-btn, pay-stripe-btn, pay-paypal-btn) and gracefully handles non-web platforms with Alert fallback. Good."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_payments.py (new)"
+  ],
+  "success_rate": {"backend": "87.5% (14/16 — 2 failures on stripe/status due to lib bug)", "frontend": "100% (paywall renders, both buttons present and call correct APIs end-to-end)"},
+  "seed_data_creation": "Re-seeded test user TEST_uifrontend_04d595eb + bearer TEST_uifront_token_ae1bb7b321eb4aa4806e02c17eebe4a9 in test_database. Reset count=0/is_premium=false and cleaned payment_transactions for that user after tests. See /app/memory/test_credentials.md.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Auth seeding & testing flow is in /app/auth_testing.md and /app/memory/test_credentials.md. Backend tests live in /app/backend/tests/test_payments.py — run with `pytest /app/backend/tests/test_payments.py -v`. To exercise the post-Stripe success URL on Home, navigate to https://ai-prodaja-hr.preview.emergentagent.com/?stripe_session_id=<real_session_id> with seeded cookie+localStorage; the polling loop will currently throw (HIGH issue). To verify paywall UI: seed user, mongosh > db.opisai_users.updateOne({device_id:'TEST_uifrontend_04d595eb'},{$set:{count:5,is_premium:false}},{upsert:true}), navigate to /, fill title-input, click generate-btn → paywall opens with both Stripe & PayPal buttons. Real card-testing not done (sandbox flow requires manual approval).",
+  "rca_of_issue": "Stripe status endpoint 502: emergentintegrations.payments.stripe.checkout.CheckoutStatusResponse declares metadata: dict but the underlying stripe-python SDK returns metadata as stripe.api_resources.abstract.api_resource.StripeObject (a dict-like but not isinstance(dict)) which Pydantic v2 rejects with type=dict_type. Reproduction: 1) POST /api/payments/stripe/checkout (auth) → returns session_id. 2) GET /api/payments/stripe/status/{that_session_id} (auth) → 502 with 'metadata Input should be a valid dictionary'. Mitigation in server.py: catch ValidationError around `sc.get_checkout_status(session_id)`, fall back to direct Stripe API call (`stripe.checkout.Session.retrieve`) to read status, payment_status, amount_total, currency. Alternative: file an issue/upgrade emergentintegrations once they coerce metadata to dict()."
+}

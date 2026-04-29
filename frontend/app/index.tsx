@@ -12,19 +12,19 @@ import {
   Alert,
   ActivityIndicator,
   Pressable,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+} from "react-native";import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import {
   fetchUsage,
   generateDescription,
   getIdentity,
-  unlockPremium,
   Usage,
   getStoredUser,
   logout,
   AuthUser,
+  pollStripeStatus,
+  capturePaypal,
 } from "../src/api";
 import PaywallModal from "../src/PaywallModal";
 
@@ -65,7 +65,49 @@ export default function Home() {
   const [styleOpen, setStyleOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [paywallOpen, setPaywallOpen] = useState(false);
-  const [unlockLoading, setUnlockLoading] = useState(false);
+
+  // Handle redirect back from Stripe / PayPal (web)
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const stripeSession = params.get("stripe_session_id");
+    const paypalToken = params.get("token"); // PayPal returns ?token=ORDER_ID&PayerID=...
+    const paypalCancel = params.get("cancel") === "true";
+    if (!stripeSession && !paypalToken) return;
+
+    (async () => {
+      try {
+        if (stripeSession) {
+          let attempts = 0;
+          while (attempts < 6) {
+            const st = await pollStripeStatus(stripeSession);
+            if (st.payment_status === "paid") {
+              Alert.alert("Plaćanje uspješno", "Premium je aktiviran. Hvala!");
+              break;
+            }
+            if (st.status === "expired") {
+              Alert.alert("Sesija isteka", "Pokušajte ponovno.");
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 2000));
+            attempts++;
+          }
+        } else if (paypalToken && !paypalCancel) {
+          const cap = await capturePaypal(paypalToken);
+          if (cap.is_premium) Alert.alert("Plaćanje uspješno", "Premium je aktiviran. Hvala!");
+        }
+        // Refresh usage to reflect premium
+        const id = await getIdentity();
+        const u = await fetchUsage(id);
+        setUsage(u);
+      } catch (e: any) {
+        Alert.alert("Greška", e?.message || "Greška pri provjeri plaćanja.");
+      } finally {
+        // Clean URL
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -289,9 +331,7 @@ export default function Home() {
 
       <PaywallModal
         visible={paywallOpen}
-        loading={unlockLoading}
         onClose={() => setPaywallOpen(false)}
-        onUnlock={handleUnlock}
       />
     </KeyboardAvoidingView>
   );
