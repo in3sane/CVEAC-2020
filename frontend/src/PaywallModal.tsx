@@ -1,5 +1,5 @@
 import React from "react";
-import { Modal, View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native";
+import { Modal, View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 type Props = {
@@ -18,6 +18,7 @@ export default function PaywallModal({ visible, loading, onClose, onUnlock }: Pr
             <Ionicons name="close" size={24} color="#0F172A" />
           </TouchableOpacity>
 
+          <ScrollView contentContainerStyle={{ paddingTop: 4 }} showsVerticalScrollIndicator={false}>
           <View style={styles.iconWrap}>
             <Ionicons name="lock-closed" size={36} color="#FFFFFF" />
           </View>
@@ -56,6 +57,7 @@ export default function PaywallModal({ visible, loading, onClose, onUnlock }: Pr
           <Text style={styles.disclaimer}>
             Plaćanje će biti omogućeno uskoro (Stripe / PayPal). Trenutno: aktivacija u demo modu.
           </Text>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -71,6 +73,7 @@ const styles = StyleSheet.create({
     padding: 24,
     paddingTop: 28,
     paddingBottom: 36,
+    maxHeight: "90%",
   },
   close: { position: "absolute", top: 16, right: 16, padding: 8, zIndex: 5 },
   iconWrap: {
