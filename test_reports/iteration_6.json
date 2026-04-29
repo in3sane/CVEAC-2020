@@ -1,0 +1,37 @@
+{
+  "summary": "Retest of iteration_5 fixes for OpisAI payments. BOTH fixes verified applied AND working. All 19/19 tests in /app/backend/tests/test_payments.py pass (previously 14/19). The 4 targeted retest cases (TestLegacyUnlockAuthGated x3 + TestStripeStatusFallback x1) all green; the previously-unreachable cross-user 403 (test_status_blocks_cross_user_access) now also passes because ownership check runs before the Stripe upstream call.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_payments.py",
+    "/app/test_reports/pytest/payments_retest_iter6.xml",
+    "/app/test_reports/pytest/payments_full_iter6.xml"
+  ],
+  "verified_fixes": [
+    "server.py:282 unlock_premium signature now `async def unlock_premium(device_id: str, request: Request)` — calls require_user(request); returns 403 if user.user_id != device_id. Confirmed: 401 without Bearer, 403 with Bearer + wrong device_id, 200 + is_premium=true with Bearer + matching user_id.",
+    "server.py:479-506 stripe_status reordered: require_user + DB tx ownership check FIRST (returns 403 if cross-user), THEN call StripeCheckout.get_checkout_status. On exception (upstream 404/degraded), falls back to returning the stored DB transaction's status/payment_status (pending) so the frontend polling loop keeps retrying with HTTP 200 instead of throwing on 502. When session is paid, marks user is_premium=true and returns is_premium:true."
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Both iter_5 critical issues are resolved. Code looks clean.",
+    "Note: ownership check at line 486 only triggers if a tx row exists (`if tx and ...`). For a session_id with NO tx row (e.g. truly random/non-existent), endpoint will call Stripe upstream, exception will be caught at line 496, and 200 + pending will be returned. This is acceptable per the requested behaviour (the request explicitly said 'non-existent or 404'd session → 200 with payment_status=pending')."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "100% (19/19)",
+    "frontend": "not_tested (backend-only retest per request)"
+  },
+  "seed_data_creation": "Reused /app/memory/test_credentials.md seeded user TEST_uifrontend_04d595eb (Bearer TEST_uifront_token_ae1bb7b321eb4aa4806e02c17eebe4a9). No new seed data created. Tests create + cleanup their own ephemeral 'other user' sessions for cross-user 403 checks.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iter_5 bugs resolved. Full payment test suite green (19/19). If further changes touch /api/unlock-premium/{device_id} or /api/payments/stripe/status/{session_id}, rerun `pytest /app/backend/tests/test_payments.py -v`.",
+  "rca_of_issue": "N/A — fixes verified. Iter_5's two open items: (1) unlock-premium auth-gating now properly applied at server.py:282-292 (Request param + require_user + device_id == user_id check). (2) stripe_status now does ownership check before upstream Stripe call (server.py:484-487) and falls back to stored DB tx state on upstream failure (server.py:496-506) instead of raising 502, so frontend polling loop is no longer broken."
+}

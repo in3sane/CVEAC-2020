@@ -279,8 +279,11 @@ async def get_history(device_id: str):
 
 
 @api_router.post("/unlock-premium/{device_id}", response_model=UnlockResponse)
-async def unlock_premium(device_id: str):
-    # MOCKED: real Stripe/PayPal integration to be added later
+async def unlock_premium(device_id: str, request: Request):
+    """Auth-gated. Real payments use /api/payments/stripe or /api/payments/paypal."""
+    user = await require_user(request)
+    if user["user_id"] != device_id:
+        raise HTTPException(status_code=403, detail="Možete aktivirati samo vlastiti račun.")
     await get_or_create_user(device_id)
     await db.opisai_users.update_one(
         {"device_id": device_id},
@@ -478,30 +481,31 @@ async def stripe_status(session_id: str, request: Request):
     if not STRIPE_API_KEY:
         raise HTTPException(status_code=500, detail="Stripe nije konfiguriran.")
 
-    sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
-    payment_status = None
-    status = None
-    try:
-        st: CheckoutStatusResponse = await sc.get_checkout_status(session_id)
-        payment_status = st.payment_status
-        status = st.status
-    except Exception:
-        # Fallback: emergentintegrations may fail Pydantic validation on Stripe metadata.
-        # Use the raw stripe SDK to read the status fields.
-        try:
-            import stripe as stripe_sdk
-            stripe_sdk.api_key = STRIPE_API_KEY
-            sess = stripe_sdk.checkout.Session.retrieve(session_id)
-            payment_status = sess.get("payment_status")
-            status = sess.get("status")
-        except Exception as e2:
-            raise HTTPException(status_code=502, detail=f"Stripe greška: {e2}")
-
+    # Ownership check FIRST — works even when Stripe upstream is degraded
     tx = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
     if tx and tx.get("user_id") != user["user_id"]:
         raise HTTPException(status_code=403, detail="Nije Vaša transakcija.")
 
-    update = {"status": status, "payment_status": payment_status}
+    sc = StripeCheckout(api_key=STRIPE_API_KEY, webhook_url="")
+    payment_status = None
+    status_str = None
+    try:
+        st: CheckoutStatusResponse = await sc.get_checkout_status(session_id)
+        payment_status = st.payment_status
+        status_str = st.status
+    except Exception as e1:
+        # Tolerate upstream propagation latency or pydantic metadata coercion errors.
+        # Frontend polls multiple times; return pending so the loop keeps retrying.
+        logger.warning(f"stripe status fallback for {session_id}: {e1}")
+        if tx:
+            return {
+                "status": tx.get("status", "pending"),
+                "payment_status": tx.get("payment_status", "pending"),
+                "is_premium": tx.get("payment_status") == "paid",
+            }
+        return {"status": "pending", "payment_status": "pending", "is_premium": False}
+
+    update = {"status": status_str, "payment_status": payment_status}
     if payment_status == "paid" and tx and not tx.get("processed"):
         update["processed"] = True
         await db.opisai_users.update_one(
@@ -511,7 +515,7 @@ async def stripe_status(session_id: str, request: Request):
         )
     await db.payment_transactions.update_one({"session_id": session_id}, {"$set": update})
     return {
-        "status": status,
+        "status": status_str,
         "payment_status": payment_status,
         "is_premium": payment_status == "paid",
     }
