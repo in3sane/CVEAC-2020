@@ -50,10 +50,16 @@ export default function Login() {
       return;
     }
 
-    // Native: open in-app browser and capture deep-link redirect
+    // Native: open in-app browser and capture redirect via HTTPS preview URL
+    // (Emergent auth requires an HTTPS redirect; custom schemes like exp:// / opisai:// are rejected)
     setLoading(true);
     try {
-      const redirectUrl = Linking.createURL("login");
+      const webBase = process.env.EXPO_PUBLIC_BACKEND_URL || "";
+      if (!webBase) {
+        Alert.alert("Greška", "Nedostaje EXPO_PUBLIC_BACKEND_URL u .env-u.");
+        return;
+      }
+      const redirectUrl = `${webBase}/login`;
       const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
       const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
       if (result.type === "success" && result.url) {
