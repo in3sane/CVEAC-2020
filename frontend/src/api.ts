@@ -71,19 +71,24 @@ export type HistoryItem = {
   created_at: string;
 };
 
+export type GenerateInput = {
+  device_id: string;
+  ad_type: string;
+  style: string;
+  title: string;
+  details: string;
+  structured?: Record<string, unknown>;
+};
+
 export async function fetchUsage(id: string): Promise<Usage> {
   const res = await fetch(`${API}/usage/${id}`, { credentials: "include" });
   if (!res.ok) throw new Error("Greška pri dohvaćanju podataka.");
   return res.json();
 }
 
-export async function generateDescription(input: {
-  device_id: string;
-  ad_type: string;
-  style: string;
-  title: string;
-  details: string;
-}): Promise<{ text: string; item: HistoryItem; usage: Usage }> {
+export async function generateDescription(
+  input: GenerateInput,
+): Promise<{ text: string; item: HistoryItem; usage: Usage }> {
   const res = await fetch(`${API}/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await authHeaders()) },

@@ -23,9 +23,17 @@ export default function Login() {
       }
       // Web OAuth callback (session_id in URL hash)
       if (Platform.OS === "web" && typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const nativeTarget = params.get("native"); // e.g. "exp://...:8081/--/auth-callback" or "opisai://auth-callback"
         const hash = window.location.hash || "";
         const m = hash.match(/session_id=([^&]+)/);
         if (m) {
+          // If this page was opened by a native app (bounce pad), redirect back to the app scheme.
+          if (nativeTarget) {
+            const sep = nativeTarget.includes("#") ? "&" : "#";
+            window.location.href = `${nativeTarget}${sep}session_id=${m[1]}`;
+            return;
+          }
           setLoading(true);
           try {
             const deviceId = await getDeviceId();
@@ -50,8 +58,8 @@ export default function Login() {
       return;
     }
 
-    // Native: open in-app browser and capture redirect via HTTPS preview URL
-    // (Emergent auth requires an HTTPS redirect; custom schemes like exp:// / opisai:// are rejected)
+    // Native: bounce pad approach — web /login reads ?native=<exp:// or opisai://> and redirects there.
+    // This works in Expo Go (exp://) and built apps (opisai://) without needing config changes.
     setLoading(true);
     try {
       const webBase = process.env.EXPO_PUBLIC_BACKEND_URL || "";
@@ -59,13 +67,14 @@ export default function Login() {
         Alert.alert("Greška", "Nedostaje EXPO_PUBLIC_BACKEND_URL u .env-u.");
         return;
       }
-      const redirectUrl = `${webBase}/login`;
-      const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
-      const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
+      const nativeTarget = Linking.createURL("auth-callback"); // exp://.../--/auth-callback OR opisai://auth-callback
+      const bouncePad = `${webBase}/login?native=${encodeURIComponent(nativeTarget)}`;
+      const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(bouncePad)}`;
+      const result = await WebBrowser.openAuthSessionAsync(authUrl, nativeTarget);
       if (result.type === "success" && result.url) {
         const match = result.url.match(/session_id=([^&#]+)/);
         if (!match) {
-          Alert.alert("Greška", "Nije pronađen session_id u odgovoru.");
+          Alert.alert("Greška", `Nije pronađen session_id.\nURL: ${result.url.slice(0, 120)}`);
           return;
         }
         const deviceId = await getDeviceId();

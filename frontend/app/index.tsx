@@ -16,6 +16,7 @@ import {
 } from "react-native";import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { Stepper, Chip } from "../src/StructuredInputs";
 import {
   fetchUsage,
   generateDescription,
@@ -66,6 +67,26 @@ export default function Home() {
   const [styleOpen, setStyleOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [paywallOpen, setPaywallOpen] = useState(false);
+
+  // Structured inputs — accommodation types
+  const [rooms, setRooms] = useState(0);
+  const [bathrooms, setBathrooms] = useState(0);
+  const [guests, setGuests] = useState(0);
+  const [amenities, setAmenities] = useState<string[]>([]);
+
+  // Structured inputs — car
+  const [carYear, setCarYear] = useState("");
+  const [carKm, setCarKm] = useState("");
+  const [carFuel, setCarFuel] = useState<string>("");
+  const [price, setPrice] = useState("");
+
+  const isAccommodation = adType === "Apartman" || adType === "Booking.com opis" || adType === "Airbnb opis";
+  const isCar = adType === "Auto oglas";
+  const isProduct = adType === "Proizvod za prodaju";
+
+  const toggleAmenity = (a: string) => {
+    setAmenities((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
+  };
 
   // Handle redirect back from Stripe / PayPal (web)
   useEffect(() => {
@@ -149,13 +170,28 @@ export default function Home() {
     }
     setLoading(true);
     try {
+      const structured: Record<string, unknown> = {};
+      if (isAccommodation) {
+        if (rooms) structured.rooms = rooms;
+        if (bathrooms) structured.bathrooms = bathrooms;
+        if (guests) structured.guests = guests;
+        if (amenities.length) structured.amenities = amenities;
+      }
+      if (isCar) {
+        if (carYear) structured.year = carYear;
+        if (carKm) structured.km = carKm;
+        if (carFuel) structured.fuel = carFuel;
+      }
+      if (price) structured.price = price;
+
       const res = await generateDescription({
         device_id: deviceId,
         ad_type: adType,
         style: styleSel,
         title: title.trim(),
         details: details.trim(),
-      });
+        structured: Object.keys(structured).length ? structured : undefined,
+      } as any);
       setUsage(res.usage);
       router.push({
         pathname: "/result",
@@ -239,6 +275,99 @@ export default function Home() {
           placeholderTextColor="#94A3B8"
           testID="title-input"
         />
+
+        {/* Structured — Accommodation */}
+        {isAccommodation && (
+          <View style={styles.structBlock} testID="struct-accommodation">
+            <Text style={styles.structTitle}>🏡 Brzi podaci o smještaju</Text>
+            <Stepper label="Broj soba" icon="bed" value={rooms} onChange={setRooms} max={15} testID="rooms-stepper" />
+            <Stepper label="Kupaonice" icon="water" value={bathrooms} onChange={setBathrooms} max={10} testID="baths-stepper" />
+            <Stepper label="Kapacitet gostiju" icon="people" value={guests} onChange={setGuests} max={30} testID="guests-stepper" />
+            <Text style={[styles.structSub, { marginTop: 8 }]}>Sadržaji</Text>
+            <View style={styles.chipWrap}>
+              {[
+                { k: "WiFi", i: "wifi" as const },
+                { k: "Klima", i: "snow" as const },
+                { k: "Parking", i: "car" as const },
+                { k: "Bazen", i: "water" as const },
+                { k: "Terasa", i: "sunny" as const },
+                { k: "Roštilj", i: "flame" as const },
+                { k: "Kuhinja", i: "restaurant" as const },
+                { k: "Blizu plaže", i: "umbrella" as const },
+                { k: "Centar grada", i: "business" as const },
+                { k: "Priroda", i: "leaf" as const },
+                { k: "Pogled na more", i: "eye" as const },
+                { k: "Pet-friendly", i: "paw" as const },
+              ].map((a) => (
+                <Chip
+                  key={a.k}
+                  label={a.k}
+                  icon={a.i}
+                  selected={amenities.includes(a.k)}
+                  onPress={() => toggleAmenity(a.k)}
+                  testID={`amenity-${a.k}`}
+                />
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* Structured — Car */}
+        {isCar && (
+          <View style={styles.structBlock} testID="struct-car">
+            <Text style={styles.structTitle}>🚗 Brzi podaci o autu</Text>
+            <View style={styles.rowInputs}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                value={carYear}
+                onChangeText={setCarYear}
+                placeholder="Godina"
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+                maxLength={4}
+                testID="car-year-input"
+              />
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                value={carKm}
+                onChangeText={setCarKm}
+                placeholder="Kilometri"
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+                testID="car-km-input"
+              />
+            </View>
+            <Text style={[styles.structSub, { marginTop: 8 }]}>Gorivo</Text>
+            <View style={styles.chipWrap}>
+              {["Benzin", "Dizel", "Hibrid", "Električni", "Plin"].map((f) => (
+                <Chip
+                  key={f}
+                  label={f}
+                  icon="flash"
+                  selected={carFuel === f}
+                  onPress={() => setCarFuel(carFuel === f ? "" : f)}
+                  testID={`fuel-${f}`}
+                />
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* Price (all types) */}
+        {!isProduct || price ? null : null}
+        <View style={[styles.rowInputs, { marginTop: 14 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.labelInline}>💶 Cijena (opcionalno)</Text>
+            <TextInput
+              style={styles.input}
+              value={price}
+              onChangeText={setPrice}
+              placeholder="npr. 250€, 15000€"
+              placeholderTextColor="#94A3B8"
+              testID="price-input"
+            />
+          </View>
+        </View>
 
         {/* Details */}
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -435,6 +564,19 @@ const styles = StyleSheet.create({
     color: "#0F172A",
   },
   counter: { fontSize: 12, color: "#94A3B8", fontWeight: "600" },
+  structBlock: {
+    marginTop: 18,
+    backgroundColor: "#F8FAFC",
+    borderColor: "#E2E8F0",
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 14,
+  },
+  structTitle: { fontSize: 15, fontWeight: "700", color: "#0F172A", marginBottom: 10 },
+  structSub: { fontSize: 12, fontWeight: "700", color: "#64748B", textTransform: "uppercase", letterSpacing: 0.5 },
+  chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  rowInputs: { flexDirection: "row", gap: 10 },
+  labelInline: { fontSize: 13, fontWeight: "700", color: "#0F172A", marginBottom: 6 },
   footer: {
     position: "absolute",
     bottom: 0,
