@@ -78,6 +78,7 @@ export type GenerateInput = {
   title: string;
   details: string;
   structured?: Record<string, unknown>;
+  language?: string;
 };
 
 export async function fetchUsage(id: string): Promise<Usage> {

@@ -50,6 +50,7 @@ class GenerateRequest(BaseModel):
     title: str
     details: str
     structured: Optional[dict] = None
+    language: Optional[str] = "Hrvatski"
 
 
 class GeneratedDescription(BaseModel):
@@ -156,7 +157,7 @@ async def get_or_create_user(device_id: str) -> dict:
     return user
 
 
-def build_prompt(ad_type: str, style: str, title: str, details: str, structured: Optional[dict] = None) -> str:
+def build_prompt(ad_type: str, style: str, title: str, details: str, structured: Optional[dict] = None, language: str = "Hrvatski") -> str:
     parts = []
     if title.strip():
         parts.append(f"Naziv: {title.strip()}")
@@ -190,29 +191,43 @@ def build_prompt(ad_type: str, style: str, title: str, details: str, structured:
             parts.append("Strukturirani podaci:\n" + "\n".join(s_lines))
     user_input = "\n".join(parts) if parts else "(nema unosa)"
 
+    lang_instruction = {
+        "Hrvatski": "Piši isključivo na HRVATSKOM jeziku, s ispravnim kvakama (č, ć, š, đ, ž). Bez miješanja engleskog.",
+        "Engleski": "Write EXCLUSIVELY in ENGLISH. Perfect grammar, professional tone.",
+        "Njemački": "Schreibe AUSSCHLIESSLICH auf DEUTSCH. Perfekte Grammatik, professioneller Ton.",
+        "Talijanski": "Scrivi ESCLUSIVAMENTE in ITALIANO. Grammatica perfetta, tono professionale.",
+        "Slovenski": "Piši IZKLJUČNO v SLOVENSKEM jeziku. Pravilna slovnica, profesionalen ton.",
+        "Francuski": "Écris EXCLUSIVEMENT en FRANÇAIS. Grammaire parfaite, ton professionnel.",
+        "Španjolski": "Escribe EXCLUSIVAMENTE en ESPAÑOL. Gramática perfecta, tono profesional.",
+    }.get(language, "Piši isključivo na HRVATSKOM jeziku.")
+
     return (
-        "Napiši kvalitetan, uvjerljiv i profesionalan opis na hrvatskom jeziku.\n\n"
+        f"Napiši kvalitetan, uvjerljiv i profesionalan opis oglasa.\n\n"
         f"Vrsta oglasa: {ad_type}\n"
         f"Stil: {style}\n"
+        f"Jezik: {language}\n"
         f"Podaci korisnika:\n{user_input}\n\n"
-        "Ako je vrsta oglasa 'Apartman', 'Booking.com opis' ili 'Airbnb opis', naglasi lokaciju, "
+        "Ako je vrsta oglasa 'Apartman', 'Booking.com opis', 'Airbnb opis', 'Nekretnina - kuća' ili 'Nekretnina - stan', naglasi lokaciju, "
         "udobnost, sadržaje, blizinu plaže/centra/prirode, pogodnosti za goste i razlog zašto bi gost rezervirao.\n\n"
-        "Ako je vrsta oglasa 'Auto oglas', naglasi marku, model, godinu, kilometražu, stanje, opremu, "
-        "servisnu povijest, potrošnju i razlog zašto je auto dobra kupnja.\n\n"
-        "Ako je vrsta oglasa 'Proizvod za prodaju', naglasi stanje, prednosti, cijenu, kvalitetu i razlog "
+        "Ako je vrsta oglasa 'Auto oglas', 'Motocikl' ili 'Kombi', naglasi marku, model, godinu, kilometražu, stanje, opremu, "
+        "servisnu povijest, potrošnju i razlog zašto je dobra kupnja.\n\n"
+        "Ako je vrsta oglasa 'Proizvod za prodaju', 'Njuškalo oglas', 'Facebook Marketplace' ili 'eBay oglas', naglasi stanje, prednosti, cijenu, kvalitetu i razlog "
         "zašto se isplati kupiti.\n\n"
+        "Ako je vrsta oglasa 'Usluga', 'Posao / zapošljavanje' ili 'Tečaj / edukacija', naglasi koristi za klijenta/kandidata, iskustvo, reference i jasan poziv na akciju.\n\n"
         "VIZUALNI STIL (OBAVEZNO):\n"
         "- Struktura: prvi red je JAKI naslov oglasa u velikim slovima, zatim prazan red, pa opis u 2-4 sekcije s bullet-ima.\n"
-        "- Koristi emoji simbole kao bullete i za naglašavanje ključnih značajki, na primjer:\n"
-        "  🏡 kuća/apartman, 🛏️ spavaće sobe, 🛁 kupaonica, 👨‍👩‍👧 kapacitet, 📍 lokacija, 🌊 plaža, 🌳 priroda, "
-        "🅿️ parking, ❄️ klima, 📶 WiFi, 🏊 bazen, 🍳 kuhinja, 🌅 pogled, ✨ premium, 🚗 auto, ⛽ gorivo, "
-        "📅 godina, 🛣️ kilometri, 💶 cijena, ✅ uključeno, 🎁 bonus, 🔑 useljivo.\n"
-        "- 1 emoji po bulletu, smisleno postavljen — bez pretjerivanja i bez nizanja više emojija u istom redu.\n"
-        "- Završi s kratkim CTA redom (npr. '📩 Javite se odmah — mjesto za sebe osiguravate brzo!').\n\n"
-        "PRAVILA:\n"
+        "- Koristi emoji simbole kao bullete, na primjer: 🏡 🛏️ 🛁 👨‍👩‍👧 📍 🌊 🌳 🅿️ ❄️ 📶 🏊 🍳 🌅 ✨ 🚗 ⛽ 📅 🛣️ 💶 ✅ 🎁 🔑 🔥 (kamin).\n"
+        "- 1 emoji po bulletu, smisleno postavljen — bez pretjerivanja.\n"
+        "- Završi s kratkim CTA redom.\n\n"
+        "PRAVILA PISANJA:\n"
         "- Ne izmišljaj podatke koje korisnik nije naveo. Ako neki važan podatak nedostaje, preskoči ga.\n"
-        "- Opis mora biti spreman za objavu na Facebook Marketplace, Njuškalo, Booking.com, Airbnb ili auto oglasniku.\n"
-        "- Piši isključivo na hrvatskom jeziku, bez miješanja engleskog."
+        "- PAŽNJA NA SLJEDEĆE TERMINE (ne miješaj):\n"
+        "  • 'kamin' = fireplace (grijalica na drva u dnevnoj sobi), emoji 🔥 ili 🪵\n"
+        "  • 'kamen' = stone (građevni materijal), NIKAD ne zamijeni s 'kamin'\n"
+        "  • 'kamenica' = oyster ili kamena zdjela, NIKAD ne zamijeni s 'kamin'\n"
+        "- Piši ispravno: česta greška — NE piši 'kamen' kad misliš 'kamin' (fireplace).\n"
+        "- Opis mora biti spreman za objavu na Facebook Marketplace, Njuškalo, Booking.com, Airbnb, Index oglasi ili auto oglasniku.\n"
+        f"- {lang_instruction}"
     )
 
 
@@ -223,9 +238,10 @@ async def call_llm(prompt: str, session_id: str) -> str:
         api_key=EMERGENT_LLM_KEY,
         session_id=session_id,
         system_message=(
-            "Ti si stručni copywriter za hrvatska tržišta. Pišeš oglase isključivo na hrvatskom jeziku. "
+            "Ti si stručni copywriter za oglase. Pišeš na jeziku koji korisnik odabere. "
             "Odgovaraš jasno strukturirano: prvo NASLOV oglasa, zatim novi red, pa OPIS. "
-            "Ne izmišljaj činjenice koje nisu u podacima korisnika."
+            "Ne izmišljaj činjenice koje nisu u podacima korisnika. "
+            "NIKAD ne miješaj slične riječi: 'kamin' (fireplace 🔥) nikad ne piši kao 'kamen' (stone) ili 'kamenica' (oyster)."
         ),
     ).with_model("openai", "gpt-4o")
     response = await chat.send_message(UserMessage(text=prompt))
@@ -267,7 +283,7 @@ async def generate(req: GenerateRequest):
     if not is_premium and count >= FREE_LIMIT:
         raise HTTPException(status_code=402, detail="Iskoristili ste 5 besplatnih generiranja. Otključajte premium.")
 
-    prompt = build_prompt(req.ad_type, req.style, req.title, req.details, req.structured)
+    prompt = build_prompt(req.ad_type, req.style, req.title, req.details, req.structured, req.language or "Hrvatski")
     try:
         text = await call_llm(prompt, session_id=f"opisai-{req.device_id}-{uuid.uuid4()}")
     except HTTPException:

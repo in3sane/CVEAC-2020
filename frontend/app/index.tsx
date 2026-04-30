@@ -31,11 +31,23 @@ import {
 import PaywallModal from "../src/PaywallModal";
 
 const AD_TYPES = [
-  "Proizvod za prodaju",
   "Apartman",
+  "Kuća za odmor",
   "Booking.com opis",
   "Airbnb opis",
+  "Nekretnina - stan",
+  "Nekretnina - kuća",
+  "Proizvod za prodaju",
+  "Njuškalo oglas",
+  "Facebook Marketplace",
+  "eBay oglas",
+  "Index oglasi",
   "Auto oglas",
+  "Motocikl",
+  "Kombi",
+  "Usluga",
+  "Posao / zapošljavanje",
+  "Tečaj / edukacija",
 ];
 
 const STYLES_LIST = [
@@ -46,6 +58,16 @@ const STYLES_LIST = [
   "Turistički privlačno",
   "Obiteljski",
   "Premium",
+];
+
+const LANGUAGES: { k: string; flag: string }[] = [
+  { k: "Hrvatski", flag: "🇭🇷" },
+  { k: "Engleski", flag: "🇬🇧" },
+  { k: "Njemački", flag: "🇩🇪" },
+  { k: "Talijanski", flag: "🇮🇹" },
+  { k: "Slovenski", flag: "🇸🇮" },
+  { k: "Francuski", flag: "🇫🇷" },
+  { k: "Španjolski", flag: "🇪🇸" },
 ];
 
 const MAX_DETAILS = 800;
@@ -65,6 +87,8 @@ export default function Home() {
 
   const [adTypeOpen, setAdTypeOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const [language, setLanguage] = useState<string>("Hrvatski");
   const [loading, setLoading] = useState(false);
   const [paywallOpen, setPaywallOpen] = useState(false);
 
@@ -80,9 +104,22 @@ export default function Home() {
   const [carFuel, setCarFuel] = useState<string>("");
   const [price, setPrice] = useState("");
 
-  const isAccommodation = adType === "Apartman" || adType === "Booking.com opis" || adType === "Airbnb opis";
-  const isCar = adType === "Auto oglas";
-  const isProduct = adType === "Proizvod za prodaju";
+  const isAccommodation = [
+    "Apartman",
+    "Kuća za odmor",
+    "Booking.com opis",
+    "Airbnb opis",
+    "Nekretnina - stan",
+    "Nekretnina - kuća",
+  ].includes(adType);
+  const isCar = ["Auto oglas", "Motocikl", "Kombi"].includes(adType);
+  const isProduct = [
+    "Proizvod za prodaju",
+    "Njuškalo oglas",
+    "Facebook Marketplace",
+    "eBay oglas",
+    "Index oglasi",
+  ].includes(adType);
 
   const toggleAmenity = (a: string) => {
     setAmenities((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
@@ -190,6 +227,7 @@ export default function Home() {
         style: styleSel,
         title: title.trim(),
         details: details.trim(),
+        language,
         structured: Object.keys(structured).length ? structured : undefined,
       } as any);
       setUsage(res.usage);
@@ -224,9 +262,11 @@ export default function Home() {
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <View style={{ flex: 1 }}>
           <Text style={styles.h1} testID="home-title">
-            OpisAI
+            OpisAI ✨
           </Text>
-          <Text style={styles.subtitle}>AI generator oglasa</Text>
+          <Text style={styles.subtitle}>
+            {LANGUAGES.find((l) => l.k === language)?.flag}  AI copywriter u tvom džepu
+          </Text>
         </View>
         <TouchableOpacity
           style={styles.iconBtn}
@@ -449,6 +489,19 @@ export default function Home() {
           <Text style={styles.dropdownText}>{styleSel}</Text>
           <Ionicons name="chevron-down" size={20} color="#64748B" />
         </TouchableOpacity>
+
+        {/* Language */}
+        <Text style={styles.label}>🌍 Jezik opisa</Text>
+        <TouchableOpacity
+          style={styles.dropdown}
+          onPress={() => setLangOpen(true)}
+          testID="language-dropdown"
+        >
+          <Text style={styles.dropdownText}>
+            {LANGUAGES.find((l) => l.k === language)?.flag}  {language}
+          </Text>
+          <Ionicons name="chevron-down" size={20} color="#64748B" />
+        </TouchableOpacity>
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
@@ -496,6 +549,20 @@ export default function Home() {
           setStyleOpen(false);
         }}
         testIdPrefix="style-option"
+      />
+
+      <PickerSheet
+        title="Odaberi jezik opisa"
+        options={LANGUAGES.map((l) => `${l.flag}  ${l.k}`)}
+        visible={langOpen}
+        selected={`${LANGUAGES.find((l) => l.k === language)?.flag}  ${language}`}
+        onClose={() => setLangOpen(false)}
+        onSelect={(v) => {
+          const lang = LANGUAGES.find((l) => v.endsWith(l.k));
+          if (lang) setLanguage(lang.k);
+          setLangOpen(false);
+        }}
+        testIdPrefix="language-option"
       />
 
       <PaywallModal

@@ -79,6 +79,21 @@ export default function Result() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
+        {/* Hero card */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroRow}>
+            <View style={styles.heroIcon}>
+              <Ionicons name="sparkles" size={18} color="#60A5FA" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroSub}>AI generirano · GPT-4o</Text>
+              <Text style={styles.heroTitle} numberOfLines={1}>
+                {String(params.title || "Tvoj oglas")}
+              </Text>
+            </View>
+          </View>
+        </View>
+
         <View style={styles.metaRow}>
           <View style={styles.chip}>
             <Text style={styles.chipText}>{String(params.ad_type)}</Text>
@@ -138,7 +153,7 @@ export default function Result() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#FFFFFF", paddingHorizontal: 24 },
   headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  h1: { fontSize: 20, fontWeight: "700", color: "#0F172A" },
+  h1: { fontSize: 22, fontWeight: "800", color: "#0F172A", letterSpacing: -0.5 },
   iconBtn: {
     width: 44,
     height: 44,
@@ -147,7 +162,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  scroll: { paddingTop: 16, paddingBottom: 24 },
+  heroCard: {
+    backgroundColor: "#0F172A",
+    borderRadius: 24,
+    padding: 18,
+    marginTop: 12,
+    marginBottom: 12,
+    overflow: "hidden",
+  },
+  heroRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 8 },
+  heroIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: "rgba(59,130,246,0.25)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroSub: { color: "#94A3B8", fontSize: 12, fontWeight: "600" },
+  heroTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "800" },
+  scroll: { paddingTop: 4, paddingBottom: 24 },
   metaRow: { flexDirection: "row", gap: 8, marginBottom: 12, flexWrap: "wrap" },
   chip: {
     backgroundColor: "#EFF6FF",
