@@ -24,7 +24,7 @@ const FEATURES = [
   { icon: "sparkles" as const, title: "AI u 5 sekundi", desc: "Naslov + opis spreman za objavu", color: "#2563EB" },
   { icon: "grid" as const, title: "Bez tipkanja", desc: "Klikneš broj soba, sadržaje — gotovo", color: "#10B981" },
   { icon: "flame" as const, title: "Smart Templates", desc: "1 klik = obiteljski, luksuz, romantika...", color: "#F59E0B" },
-  { icon: "language" as const, title: "Pravi hrvatski", desc: "Bez engleskog, savršene kvake i gramatika", color: "#8B5CF6" },
+  { icon: "language" as const, title: "7 jezika 🌍", desc: "Hrvatski, engleski, njemački, talijanski, slovenski, francuski, španjolski", color: "#8B5CF6" },
 ];
 
 export default function Login() {
