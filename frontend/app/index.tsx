@@ -279,25 +279,76 @@ export default function Home() {
         {/* Structured — Accommodation */}
         {isAccommodation && (
           <View style={styles.structBlock} testID="struct-accommodation">
-            <Text style={styles.structTitle}>🏡 Brzi podaci o smještaju</Text>
+            <Text style={styles.structTitle}>✨ Smart Templates — 1 klik</Text>
+            <Text style={styles.templateHint}>Odaberi tip pa ti AI automatski popuni sadržaje</Text>
+            <View style={styles.templateGrid}>
+              {[
+                { k: "Obiteljski odmor", e: "👨‍👩‍👧", s: "Obiteljski", am: ["WiFi", "Klima", "Parking", "Kuhinja", "Blizu plaže", "Pet-friendly"], g: 4, r: 2, b: 1 },
+                { k: "Romantični bijeg", e: "💕", s: "Luksuzno", am: ["WiFi", "Klima", "Jacuzzi", "Pogled na more", "Terasa", "Kamin"], g: 2, r: 1, b: 1 },
+                { k: "Luksuzni odmor", e: "✨", s: "Premium", am: ["WiFi", "Klima", "Bazen", "Jacuzzi", "Sauna", "Pogled na more", "Parking", "Kuhinja"], g: 6, r: 3, b: 2 },
+                { k: "Poslovni put", e: "💼", s: "Profesionalno", am: ["WiFi", "Klima", "Radni kutak", "Centar grada", "Parking", "Aparat za kavu"], g: 2, r: 1, b: 1 },
+                { k: "Eko & priroda", e: "🌿", s: "Turistički privlačno", am: ["WiFi", "Priroda", "Terasa", "Roštilj", "Kamin", "Bicikli", "Pet-friendly"], g: 4, r: 2, b: 1 },
+                { k: "Grupni odmor", e: "🎉", s: "Prodajno", am: ["WiFi", "Klima", "Bazen", "Roštilj", "Terasa", "Parking", "Kuhinja"], g: 8, r: 4, b: 2 },
+              ].map((t) => (
+                <TouchableOpacity
+                  key={t.k}
+                  style={styles.templateCard}
+                  onPress={() => {
+                    setAmenities(t.am);
+                    setGuests(t.g);
+                    setRooms(t.r);
+                    setBathrooms(t.b);
+                    setStyleSel(t.s);
+                  }}
+                  testID={`template-${t.k}`}
+                >
+                  <Text style={styles.templateEmoji}>{t.e}</Text>
+                  <Text style={styles.templateName}>{t.k}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={[styles.structTitle, { marginTop: 16 }]}>🏡 Brzi podaci o smještaju</Text>
             <Stepper label="Broj soba" icon="bed" value={rooms} onChange={setRooms} max={15} testID="rooms-stepper" />
             <Stepper label="Kupaonice" icon="water" value={bathrooms} onChange={setBathrooms} max={10} testID="baths-stepper" />
             <Stepper label="Kapacitet gostiju" icon="people" value={guests} onChange={setGuests} max={30} testID="guests-stepper" />
-            <Text style={[styles.structSub, { marginTop: 8 }]}>Sadržaji</Text>
+            <Text style={[styles.structSub, { marginTop: 8 }]}>Sadržaji ({amenities.length} odabrano)</Text>
             <View style={styles.chipWrap}>
               {[
                 { k: "WiFi", i: "wifi" as const },
                 { k: "Klima", i: "snow" as const },
+                { k: "Grijanje", i: "thermometer" as const },
                 { k: "Parking", i: "car" as const },
+                { k: "Garaža", i: "car-sport" as const },
                 { k: "Bazen", i: "water" as const },
+                { k: "Jacuzzi", i: "water-outline" as const },
+                { k: "Sauna", i: "flame" as const },
+                { k: "Kamin", i: "bonfire" as const },
                 { k: "Terasa", i: "sunny" as const },
-                { k: "Roštilj", i: "flame" as const },
+                { k: "Balkon", i: "expand" as const },
+                { k: "Vrt", i: "leaf" as const },
+                { k: "Roštilj", i: "flame-outline" as const },
                 { k: "Kuhinja", i: "restaurant" as const },
+                { k: "Aparat za kavu", i: "cafe" as const },
+                { k: "Perilica rublja", i: "shirt" as const },
+                { k: "Perilica posuđa", i: "cube" as const },
+                { k: "Mikrovalna", i: "flash" as const },
+                { k: "TV / Netflix", i: "tv" as const },
+                { k: "PlayStation", i: "game-controller" as const },
+                { k: "Radni kutak", i: "laptop" as const },
                 { k: "Blizu plaže", i: "umbrella" as const },
-                { k: "Centar grada", i: "business" as const },
-                { k: "Priroda", i: "leaf" as const },
                 { k: "Pogled na more", i: "eye" as const },
+                { k: "Centar grada", i: "business" as const },
+                { k: "Priroda", i: "trail-sign" as const },
+                { k: "Bicikli", i: "bicycle" as const },
+                { k: "Kajak", i: "boat" as const },
+                { k: "Dizalo", i: "arrow-up-circle" as const },
+                { k: "Dječji krevetić", i: "heart" as const },
                 { k: "Pet-friendly", i: "paw" as const },
+                { k: "Pušenje dozvoljeno", i: "cloud" as const },
+                { k: "Bez stepenica", i: "accessibility" as const },
+                { k: "Sigurni trezor", i: "lock-closed" as const },
+                { k: "Ručnici uključeni", i: "checkmark-circle" as const },
               ].map((a) => (
                 <Chip
                   key={a.k}
@@ -577,6 +628,21 @@ const styles = StyleSheet.create({
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   rowInputs: { flexDirection: "row", gap: 10 },
   labelInline: { fontSize: 13, fontWeight: "700", color: "#0F172A", marginBottom: 6 },
+  templateHint: { fontSize: 12, color: "#64748B", marginTop: -4, marginBottom: 10 },
+  templateGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  templateCard: {
+    flexBasis: "31%",
+    flexGrow: 1,
+    backgroundColor: "#FFFFFF",
+    borderColor: "#BFDBFE",
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    alignItems: "center",
+  },
+  templateEmoji: { fontSize: 26, marginBottom: 4 },
+  templateName: { fontSize: 11, color: "#0F172A", fontWeight: "700", textAlign: "center" },
   footer: {
     position: "absolute",
     bottom: 0,
