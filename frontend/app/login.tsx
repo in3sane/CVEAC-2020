@@ -3,14 +3,17 @@ import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, Pla
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import * as Linking from "expo-linking";
 import { exchangeSessionId, getDeviceId, getStoredUser } from "../src/api";
+
+WebBrowser.maybeCompleteAuthSession();
 
 export default function Login() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
-  // Synchronous detection of session_id in URL fragment (web) — handles OAuth callback
   useEffect(() => {
     (async () => {
       const existing = await getStoredUser();
@@ -18,6 +21,7 @@ export default function Login() {
         router.replace("/");
         return;
       }
+      // Web OAuth callback (session_id in URL hash)
       if (Platform.OS === "web" && typeof window !== "undefined") {
         const hash = window.location.hash || "";
         const m = hash.match(/session_id=([^&]+)/);
@@ -26,7 +30,6 @@ export default function Login() {
           try {
             const deviceId = await getDeviceId();
             await exchangeSessionId(decodeURIComponent(m[1]), deviceId);
-            // Clean URL
             window.history.replaceState({}, "", window.location.pathname);
             router.replace("/");
           } catch (e: any) {
@@ -39,17 +42,38 @@ export default function Login() {
     })();
   }, [router]);
 
-  const handleGoogleLogin = () => {
-    if (Platform.OS !== "web" || typeof window === "undefined") {
-      Alert.alert("Web preview", "Google prijava radi u web preview načinu.");
+  const handleGoogleLogin = async () => {
+    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      const redirectUrl = window.location.origin + "/login";
+      window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
       return;
     }
-    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    const redirectUrl = window.location.origin + "/login";
-    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
-  };
 
-  const continueAsGuest = () => router.replace("/");
+    // Native: open in-app browser and capture deep-link redirect
+    setLoading(true);
+    try {
+      const redirectUrl = Linking.createURL("login");
+      const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+      const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
+      if (result.type === "success" && result.url) {
+        const match = result.url.match(/session_id=([^&#]+)/);
+        if (!match) {
+          Alert.alert("Greška", "Nije pronađen session_id u odgovoru.");
+          return;
+        }
+        const deviceId = await getDeviceId();
+        await exchangeSessionId(decodeURIComponent(match[1]), deviceId);
+        router.replace("/");
+      } else if (result.type === "cancel" || result.type === "dismiss") {
+        // user closed browser; no-op
+      }
+    } catch (e: any) {
+      Alert.alert("Greška", e?.message || "Prijava nije uspjela.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + 60, paddingBottom: insets.bottom + 24 }]}>
@@ -128,7 +152,5 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
   },
   googleText: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
-  guestBtn: { paddingVertical: 14, alignItems: "center", marginTop: 12 },
-  guestText: { fontSize: 14, color: "#2563EB", fontWeight: "600" },
   disclaimer: { fontSize: 11, color: "#94A3B8", textAlign: "center", marginTop: "auto" },
 });
