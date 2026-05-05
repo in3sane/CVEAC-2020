@@ -11,12 +11,15 @@ import {
   Share,
   Platform,
   Linking,
+  Modal,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { API, getSessionToken } from "../src/api";
+import PaywallModal from "../src/PaywallModal";
 
 type ToolKey = "reply" | "titles" | "hashtags" | "score";
 
@@ -81,11 +84,24 @@ export default function Tools() {
 
   // Outputs
   const [loading, setLoading] = useState(false);
+  const [paywallOpen, setPaywallOpen] = useState(false);
+  const [pickerMode, setPickerMode] = useState<"" | "arrive" | "depart">("");
   const [replyText, setReplyText] = useState("");
   const [titles, setTitles] = useState<string[]>([]);
   const [hashtags, setHashtags] = useState<string[]>([]);
   const [keywords, setKeywords] = useState("");
   const [scoreResult, setScoreResult] = useState<any>(null);
+
+  const formatDate = (d: Date) =>
+    `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}.`;
+
+  const onPickDate = (event: any, date?: Date) => {
+    // Android closes itself; iOS stays open
+    if (Platform.OS !== "ios") setPickerMode("");
+    if (!date) return;
+    if (pickerMode === "arrive") setArrive(formatDate(date));
+    if (pickerMode === "depart") setDepart(formatDate(date));
+  };
 
   const reset = () => {
     setReplyText("");
@@ -212,12 +228,76 @@ export default function Tools() {
             </View>
             <View style={s.rowInputs}>
               <View style={{ flex: 1 }}>
-                <Text style={s.label}>Dolazak</Text>
-                <TextInput style={s.input} value={arrive} onChangeText={setArrive} placeholder="15.7.2026" placeholderTextColor="#94A3B8" />
+                <Text style={s.label}>📅 Dolazak</Text>
+                {Platform.OS === "web" ? (
+                  // @ts-expect-error: web-only HTML input
+                  <input
+                    type="date"
+                    style={{
+                      backgroundColor: "#F8FAFC",
+                      borderColor: "#E2E8F0",
+                      borderWidth: 1,
+                      borderRadius: 14,
+                      padding: 12,
+                      fontSize: 14,
+                      color: "#0F172A",
+                      width: "100%",
+                      boxSizing: "border-box",
+                      fontFamily: "inherit",
+                    }}
+                    value={
+                      arrive && /^\d{2}\.\d{2}\.\d{4}/.test(arrive)
+                        ? arrive.split(".").reverse().slice(1).reverse().reverse().join("-").replace(/^(\d{4})-(\d{2})-(\d{2}).*/, "$1-$2-$3")
+                        : ""
+                    }
+                    onChange={(e: any) => {
+                      const v = e.target.value;
+                      if (!v) { setArrive(""); return; }
+                      const [y, m, d] = v.split("-");
+                      setArrive(`${d}.${m}.${y}.`);
+                    }}
+                  />
+                ) : (
+                  <TouchableOpacity style={s.input} onPress={() => setPickerMode("arrive")} testID="arrive-picker">
+                    <Text style={[s.inputText, !arrive && { color: "#94A3B8" }]}>{arrive || "Odaberi datum"}</Text>
+                  </TouchableOpacity>
+                )}
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={s.label}>Odlazak</Text>
-                <TextInput style={s.input} value={depart} onChangeText={setDepart} placeholder="22.7.2026" placeholderTextColor="#94A3B8" />
+                <Text style={s.label}>📅 Odlazak</Text>
+                {Platform.OS === "web" ? (
+                  // @ts-expect-error: web-only HTML input
+                  <input
+                    type="date"
+                    style={{
+                      backgroundColor: "#F8FAFC",
+                      borderColor: "#E2E8F0",
+                      borderWidth: 1,
+                      borderRadius: 14,
+                      padding: 12,
+                      fontSize: 14,
+                      color: "#0F172A",
+                      width: "100%",
+                      boxSizing: "border-box",
+                      fontFamily: "inherit",
+                    }}
+                    value={
+                      depart && /^\d{2}\.\d{2}\.\d{4}/.test(depart)
+                        ? depart.split(".").reverse().slice(1).reverse().reverse().join("-").replace(/^(\d{4})-(\d{2})-(\d{2}).*/, "$1-$2-$3")
+                        : ""
+                    }
+                    onChange={(e: any) => {
+                      const v = e.target.value;
+                      if (!v) { setDepart(""); return; }
+                      const [y, m, d] = v.split("-");
+                      setDepart(`${d}.${m}.${y}.`);
+                    }}
+                  />
+                ) : (
+                  <TouchableOpacity style={s.input} onPress={() => setPickerMode("depart")} testID="depart-picker">
+                    <Text style={[s.inputText, !depart && { color: "#94A3B8" }]}>{depart || "Odaberi datum"}</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
             <Text style={s.label}>Cijena (opc.)</Text>
@@ -365,6 +445,38 @@ export default function Tools() {
           )}
         </TouchableOpacity>
       </View>
+
+      {/* Native date picker */}
+      {pickerMode !== "" && Platform.OS !== "web" && (
+        Platform.OS === "ios" ? (
+          <Modal transparent animationType="slide" visible onRequestClose={() => setPickerMode("")}>
+            <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(15,23,42,0.4)" }}>
+              <View style={{ backgroundColor: "#FFFFFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 16 }}>
+                <DateTimePicker
+                  value={new Date()}
+                  mode="date"
+                  display="spinner"
+                  onChange={onPickDate}
+                  minimumDate={new Date()}
+                />
+                <TouchableOpacity style={s.cta} onPress={() => setPickerMode("")}>
+                  <Text style={s.ctaText}>Spremi</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </Modal>
+        ) : (
+          <DateTimePicker
+            value={new Date()}
+            mode="date"
+            display="default"
+            onChange={onPickDate}
+            minimumDate={new Date()}
+          />
+        )
+      )}
+
+      <PaywallModal visible={paywallOpen} onClose={() => setPaywallOpen(false)} />
     </View>
   );
 }
@@ -382,7 +494,8 @@ const s = StyleSheet.create({
   tabTextSel: { color: "#FFFFFF" },
   body: { paddingTop: 12, paddingBottom: 100 },
   label: { fontSize: 12, fontWeight: "700", color: "#64748B", textTransform: "uppercase", letterSpacing: 0.4, marginTop: 14, marginBottom: 6 },
-  input: { backgroundColor: "#F8FAFC", borderColor: "#E2E8F0", borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: "#0F172A" },
+  input: { backgroundColor: "#F8FAFC", borderColor: "#E2E8F0", borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: "#0F172A", justifyContent: "center", minHeight: 46 },
+  inputText: { fontSize: 14, color: "#0F172A" },
   rowInputs: { flexDirection: "row", gap: 10 },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   pill: { backgroundColor: "#EFF6FF", borderColor: "#BFDBFE", borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
