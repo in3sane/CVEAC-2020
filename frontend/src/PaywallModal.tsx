@@ -71,8 +71,8 @@ export default function PaywallModal({ visible, onClose }: Props) {
             </View>
 
             <Text style={styles.title}>Otključaj neograničeno generiranje</Text>
-            <Text style={styles.price}>2.99€</Text>
-            <Text style={styles.subtitle}>Jednokratna kupnja, bez pretplate</Text>
+          <Text style={styles.price}>4.99€</Text>
+          <Text style={styles.subtitle}>Jednokratna kupnja, bez pretplate</Text>
 
             <View style={styles.features}>
               {[

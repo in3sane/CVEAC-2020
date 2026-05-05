@@ -36,7 +36,7 @@ PAYPAL_CLIENT_SECRET = os.environ.get('PAYPAL_CLIENT_SECRET')
 PAYPAL_API_BASE = os.environ.get('PAYPAL_API_BASE', 'https://api-m.sandbox.paypal.com')
 
 # Fixed packages — never accept amounts from frontend
-PREMIUM_PACKAGE = {"id": "premium_unlock", "amount": 2.99, "currency": "eur", "label": "OpisAI Premium"}
+PREMIUM_PACKAGE = {"id": "premium_unlock", "amount": float(os.environ.get('PREMIUM_PRICE', '4.99')), "currency": "eur", "label": "StayBoost AI Premium"}
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")

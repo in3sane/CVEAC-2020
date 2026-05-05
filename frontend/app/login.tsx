@@ -150,18 +150,18 @@ export default function Login() {
           <View style={styles.logoBox}>
             <Ionicons name="sparkles" size={34} color="#FFFFFF" />
           </View>
-          <Text style={styles.brand}>OpisAI</Text>
-          <View style={styles.flagRow}>
-            <Text style={styles.flag}>🇭🇷</Text>
-            <Text style={styles.flagText}>Za hrvatsko tržište</Text>
-          </View>
-          <Text style={styles.headline}>
-            Savršen oglas{"\n"}
-            <Text style={styles.headlineAccent}>u 5 sekundi.</Text>
-          </Text>
-          <Text style={styles.tagline}>
-            Apartman, kuća, auto ili Marketplace — AI ti napiše opis koji prodaje.
-          </Text>
+          <Text style={styles.brand}>StayBoost AI</Text>
+        <View style={styles.flagRow}>
+          <Text style={styles.flag}>🇭🇷</Text>
+          <Text style={styles.flagText}>Za hrvatsko tržište</Text>
+        </View>
+        <Text style={styles.headline}>
+          Više rezervacija.{"\n"}
+          <Text style={styles.headlineAccent}>Manje pisanja.</Text>
+        </Text>
+        <Text style={styles.tagline}>
+          AI alat za iznajmljivače apartmana, vila i kuća za odmor — opisi, odgovori, naslovi i hashtagovi u 5 sekundi.
+        </Text>
         </View>
 
         {/* Stats strip */}
@@ -238,7 +238,7 @@ export default function Login() {
         </View>
 
         <Text style={styles.disclaimer}>
-          Prijavom prihvaćate uvjete korištenja i pravila privatnosti. 5 besplatnih generiranja, zatim Premium 2.99€.
+          Prijavom prihvaćate uvjete korištenja i pravila privatnosti. 5 besplatnih generiranja, zatim Premium 4.99€ jednokratno.
         </Text>
       </ScrollView>
     </View>

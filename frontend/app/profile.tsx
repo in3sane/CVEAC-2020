@@ -159,6 +159,16 @@ export default function Profile() {
           </TouchableOpacity>
 
           <TouchableOpacity
+            style={styles.menuItem}
+            onPress={() => router.push("/settings")}
+            testID="menu-settings"
+          >
+            <Ionicons name="settings-outline" size={20} color="#0F172A" />
+            <Text style={styles.menuText}>Postavke</Text>
+            <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={[styles.menuItem, styles.dangerItem]}
             onPress={handleLogout}
             testID="profile-logout-btn"

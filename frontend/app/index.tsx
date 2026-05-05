@@ -262,10 +262,10 @@ export default function Home() {
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <View style={{ flex: 1 }}>
           <Text style={styles.h1} testID="home-title">
-            OpisAI ✨
+            StayBoost ✨
           </Text>
           <Text style={styles.subtitle}>
-            {LANGUAGES.find((l) => l.k === language)?.flag}  AI copywriter u tvom džepu
+            {LANGUAGES.find((l) => l.k === language)?.flag}  AI copywriter za iznajmljivače
           </Text>
         </View>
         <TouchableOpacity
