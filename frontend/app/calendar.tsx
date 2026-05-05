@@ -203,11 +203,11 @@ export default function CalendarScreen() {
 
     for (const r of reservations) {
       // Reserve all nights between checkIn (inclusive) and checkOut (exclusive)
+      // r.price is stored as price per night
       let d = r.checkIn;
       while (compareDate(d, r.checkOut) < 0) {
         busySet.add(d);
-        const nights = Math.max(1, daysBetween(r.checkIn, r.checkOut));
-        prices[d] = (prices[d] || 0) + r.price / nights;
+        prices[d] = (prices[d] || 0) + r.price;
         d = addDays(d, 1);
       }
     }
@@ -278,12 +278,10 @@ export default function CalendarScreen() {
           monthReservations.push(r);
           seenIds.add(r.id);
         }
-        // Revenue counted only for nights inside this month (pro-rata)
-        const nights = Math.max(1, daysBetween(r.checkIn, r.checkOut));
-        const perNight = r.price / nights;
+        // r.price is stored as price-per-night, so revenue = price × nights-in-this-month
         let cd = r.checkIn;
         while (compareDate(cd, r.checkOut) < 0) {
-          if (cd.startsWith(currentMonth)) revenue += perNight;
+          if (cd.startsWith(currentMonth)) revenue += r.price;
           cd = addDays(cd, 1);
         }
       }
@@ -725,16 +723,24 @@ export default function CalendarScreen() {
                   </Text>
                 ) : null}
 
-                <Text style={modalStyles.label}>💶 Cijena (€)</Text>
+                <Text style={modalStyles.label}>💶 Cijena po noći (€)</Text>
                 <TextInput
                   style={modalStyles.input}
                   value={price}
                   onChangeText={setPrice}
-                  placeholder="npr. 350"
+                  placeholder="npr. 80 (€ po noći)"
                   keyboardType="decimal-pad"
                   placeholderTextColor="#94A3B8"
                   testID="res-price"
                 />
+                {price && !isNaN(parseFloat(price.replace(",", "."))) && checkIn && checkOut && compareDate(checkOut, checkIn) > 0 ? (
+                  <Text style={modalStyles.totalHint}>
+                    💰 Ukupno: {daysBetween(checkIn, checkOut)} × {parseFloat(price.replace(",", "."))}€ ={" "}
+                    <Text style={{ fontWeight: "800", color: "#047857" }}>
+                      {(parseFloat(price.replace(",", ".")) * daysBetween(checkIn, checkOut)).toFixed(0)}€
+                    </Text>
+                  </Text>
+                ) : null}
 
                 <Text style={modalStyles.label}>📝 Bilješke</Text>
                 <TextInput
@@ -857,7 +863,14 @@ function ReservationItem({
         </Text>
       </View>
       <View style={{ alignItems: "flex-end" }}>
-        <Text style={styles.resPrice}>{r.price ? `${r.price.toFixed(0)}€` : "—"}</Text>
+        <Text style={styles.resPrice}>
+          {r.price ? `${(r.price * nights).toFixed(0)}€` : "—"}
+        </Text>
+        {r.price ? (
+          <Text style={styles.resPriceSub}>
+            {r.price.toFixed(0)}€ × {nights}
+          </Text>
+        ) : null}
         <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
       </View>
     </TouchableOpacity>
@@ -995,6 +1008,7 @@ const styles = StyleSheet.create({
   resName: { fontSize: 15, fontWeight: "800", color: "#0F172A" },
   resMeta: { fontSize: 12, color: "#64748B", marginTop: 2, fontWeight: "600" },
   resPrice: { fontSize: 16, fontWeight: "800", color: "#047857" },
+  resPriceSub: { fontSize: 10, color: "#64748B", fontWeight: "600", marginTop: 2 },
   fab: {
     position: "absolute",
     right: 20,
@@ -1084,6 +1098,19 @@ const modalStyles = StyleSheet.create({
     color: "#475569",
     marginTop: 8,
     textAlign: "center",
+  },
+  totalHint: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#475569",
+    marginTop: 8,
+    textAlign: "center",
+    backgroundColor: "#ECFDF5",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
   },
   cta: {
     flexDirection: "row",
