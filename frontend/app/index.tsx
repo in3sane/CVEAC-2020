@@ -300,12 +300,12 @@ export default function Home() {
         </TouchableOpacity>
 
         {/* Title */}
-        <Text style={styles.label}>Naziv proizvoda, apartmana ili auta</Text>
+        <Text style={styles.label}>Naziv apartmana ili kuće</Text>
         <TextInput
           style={styles.input}
           value={title}
           onChangeText={setTitle}
-          placeholder="npr. Apartman Marina, VW Golf 7, iPhone 13"
+          placeholder="npr. Apartman Marina, Villa Sunset, Kuća Maslina"
           placeholderTextColor="#94A3B8"
           testID="title-input"
         />
@@ -465,7 +465,7 @@ export default function Home() {
           style={styles.textarea}
           value={details}
           onChangeText={(t) => setDetails(t.slice(0, MAX_DETAILS))}
-          placeholder="Primjer: stanje, lokacija, cijena, oprema, prednosti, godina, kilometri, broj soba..."
+          placeholder="Primjer: lokacija, broj soba i kupaonica, sadržaji, blizina plaže, parking, pogled, posebnosti..."
           placeholderTextColor="#94A3B8"
           multiline
           numberOfLines={6}
