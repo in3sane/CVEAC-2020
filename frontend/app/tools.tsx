@@ -118,7 +118,32 @@ async function authedFetch(path: string, body: any) {
 export default function Tools() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const [tool, setTool] = useState<ToolKey>("reply");
+  const [tool, setTool] = useState<ToolKey>("templates");
+
+  // Template state
+  const [tplId, setTplId] = useState<string>(INSTANT_TEMPLATES[0].id);
+  const [tplVals, setTplVals] = useState<Record<string, string>>({});
+  const tpl = INSTANT_TEMPLATES.find((t) => t.id === tplId)!;
+  const filledTpl = (() => {
+    let body = tpl.body;
+    tpl.fields.forEach((f) => {
+      const val = (tplVals[f.k] || "").trim();
+      body = body.split(`[${f.k}]`).join(val || `[${f.k}]`);
+    });
+    return body;
+  })();
+
+  // Last minute
+  const [lmDate, setLmDate] = useState("");
+  const [lmDiscount, setLmDiscount] = useState("");
+  const [lmNights, setLmNights] = useState("");
+  const [lmNote, setLmNote] = useState("");
+  const [lmText, setLmText] = useState("");
+
+  // Translate
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const [translations, setTranslations] = useState<{ hr?: string; en?: string; de?: string; it?: string }>({});
+  const [translating, setTranslating] = useState(false);
 
   // Reply
   const [replyType, setReplyType] = useState(REPLY_TYPES[0]);
