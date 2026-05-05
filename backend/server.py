@@ -913,6 +913,120 @@ async def tool_translate(payload: dict, request: Request):
 
 app.include_router(api_router)
 
+# ---------------------------------------------------------------------------
+# OAuth bouncer for native (APK) login flow.
+# When the native app launches OAuth, Emergent Auth redirects to:
+#   https://<this-host>/login?native=<deeplink>#session_id=<...>
+# Since the deployment serves the FastAPI backend at "/" (no Expo web static),
+# we serve a tiny HTML page that JS-redirects the browser to the deep link
+# (preserving the URL fragment with session_id) so WebBrowser.openAuthSessionAsync
+# inside the APK can capture it.
+# ---------------------------------------------------------------------------
+from fastapi.responses import HTMLResponse, PlainTextResponse
+
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_bouncer():
+    return HTMLResponse(
+        """<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>StayBoost AI — Prijava</title>
+<style>
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;
+         background:#0F172A; color:#F8FAFC; min-height:100vh; display:flex;
+         align-items:center; justify-content:center; text-align:center; padding:24px; }
+  .card { background:#1E293B; border-radius:20px; padding:32px 24px; max-width:380px; width:100%;
+          box-shadow:0 20px 50px rgba(0,0,0,0.4); }
+  h1 { font-size:22px; margin:0 0 8px; }
+  p  { color:#94A3B8; margin:8px 0 0; line-height:1.5; font-size:14px; }
+  .spinner { width:36px; height:36px; border:3px solid #334155; border-top-color:#2563EB;
+             border-radius:50%; animation:spin 0.9s linear infinite; margin:18px auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  a.btn { display:inline-block; margin-top:16px; padding:12px 18px; background:#2563EB;
+          color:#fff; text-decoration:none; border-radius:12px; font-weight:700; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div style="font-size:34px">✨</div>
+    <h1>StayBoost AI</h1>
+    <p id="msg">Dovršavam prijavu…</p>
+    <div class="spinner" id="sp"></div>
+    <p id="sub" style="font-size:12px;color:#64748B"></p>
+    <a id="open" class="btn" style="display:none">Otvori aplikaciju</a>
+  </div>
+<script>
+(function(){
+  try {
+    var hash = window.location.hash || "";
+    var search = window.location.search || "";
+    var sidMatch = hash.match(/session_id=([^&]+)/);
+    var sid = sidMatch ? sidMatch[1] : null;
+
+    var qs = new URLSearchParams(search);
+    var native = qs.get("native");
+
+    if (native && sid) {
+      var sep = native.indexOf("#") >= 0 ? "&" : "#";
+      var deepLink = native + sep + "session_id=" + sid;
+      // Show open button as fallback in case auto-redirect is blocked
+      var btn = document.getElementById("open");
+      btn.href = deepLink;
+      btn.style.display = "inline-block";
+      document.getElementById("msg").textContent = "Otvaranje aplikacije…";
+      document.getElementById("sub").textContent = "Ako se aplikacija ne otvori automatski, klikni gumb ispod.";
+      // Try multiple navigation methods
+      window.location.replace(deepLink);
+      setTimeout(function(){ window.location.href = deepLink; }, 200);
+    } else if (!native && sid) {
+      // Web flow: keep on this page and show success
+      document.getElementById("msg").textContent = "Prijava uspješna ✅";
+      document.getElementById("sub").textContent = "Možete zatvoriti ovaj prozor.";
+      document.getElementById("sp").style.display = "none";
+    } else {
+      document.getElementById("msg").textContent = "Nedostaje session_id.";
+      document.getElementById("sub").textContent = "Pokušaj se ponovno prijaviti iz aplikacije.";
+      document.getElementById("sp").style.display = "none";
+    }
+  } catch (e) {
+    document.getElementById("msg").textContent = "Greška kod prijave";
+    document.getElementById("sub").textContent = String(e && e.message || e);
+    document.getElementById("sp").style.display = "none";
+  }
+})();
+</script>
+</body>
+</html>"""
+    )
+
+
+@app.get("/", response_class=HTMLResponse)
+async def root_landing():
+    return HTMLResponse(
+        """<!doctype html>
+<html lang="hr"><head><meta charset="utf-8" /><title>StayBoost AI</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;
+background:#0F172A;color:#F8FAFC;min-height:100vh;display:flex;align-items:center;
+justify-content:center;text-align:center;padding:24px}.c{max-width:420px}h1{font-size:28px;margin:8px 0}
+p{color:#94A3B8;line-height:1.5}</style></head>
+<body><div class="c"><div style="font-size:48px">✨</div>
+<h1>StayBoost AI</h1>
+<p>AI alat za iznajmljivače apartmana, vila i kuća za odmor.<br/>
+Više rezervacija. Manje pisanja.</p>
+<p style="font-size:12px;color:#64748B;margin-top:24px">Mobilna aplikacija — preuzmi APK i prijavi se preko Google-a.</p>
+</div></body></html>"""
+    )
+
+
+@app.get("/favicon.ico")
+async def favicon():
+    return PlainTextResponse("", status_code=204)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
