@@ -848,6 +848,69 @@ async def tool_score(payload: dict, request: Request):
     return parsed
 
 
+@api_router.post("/tools/last-minute")
+async def tool_last_minute(payload: dict, request: Request):
+    user = await require_user(request)
+    udoc = await db.opisai_users.find_one({"device_id": user["user_id"]}, {"_id": 0}) or {}
+    if not udoc.get("is_premium") and int(udoc.get("count", 0)) >= FREE_LIMIT:
+        raise HTTPException(status_code=402, detail="Iskoristili ste 5 besplatnih generiranja.")
+
+    date = payload.get("date", "")
+    discount = payload.get("discount", "")
+    nights = payload.get("nights", "")
+    note = payload.get("note", "")
+    language = payload.get("language", "Hrvatski")
+    prompt = (
+        f"Generiraj kratku, energičnu Last Minute promo objavu na {language} jeziku za smještaj.\n"
+        f"Datum: {date}\n"
+        f"Popust: {discount}%\n"
+        f"Broj noći: {nights}\n"
+        f"Posebna napomena: {note or '-'}\n\n"
+        "Pravila: Počni s 🔥 emojijem. Maks 3 rečenice. Snažan poziv na akciju. "
+        "Stil: hitno, privlačno, prodajno. Bez izmišljanja podataka."
+    )
+    try:
+        text = await call_llm(prompt, session_id=f"lm-{user['user_id']}-{uuid.uuid4()}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI servis: {e}")
+    await db.opisai_users.update_one({"device_id": user["user_id"]}, {"$inc": {"count": 1}}, upsert=True)
+    return {"text": text}
+
+
+@api_router.post("/tools/translate")
+async def tool_translate(payload: dict, request: Request):
+    user = await require_user(request)
+    udoc = await db.opisai_users.find_one({"device_id": user["user_id"]}, {"_id": 0}) or {}
+    if not udoc.get("is_premium") and int(udoc.get("count", 0)) >= FREE_LIMIT:
+        raise HTTPException(status_code=402, detail="Iskoristili ste 5 besplatnih generiranja.")
+    text = (payload or {}).get("text", "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Nedostaje tekst za prijevod.")
+    prompt = (
+        "Prevedi sljedeći oglas na 4 jezika: Hrvatski, Engleski, Njemački, Talijanski. "
+        "Zadrži emojije, strukturu, ton i sav smisao. "
+        "Vrati STRIKTNO ovaj format (bez markdowna):\n\n"
+        "==HR==\n<hrvatski tekst>\n==EN==\n<engleski tekst>\n==DE==\n<njemački tekst>\n==IT==\n<talijanski tekst>\n\n"
+        f"TEKST:\n{text[:3000]}"
+    )
+    try:
+        raw = await call_llm(prompt, session_id=f"tr-{user['user_id']}-{uuid.uuid4()}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI servis: {e}")
+    out = {"hr": "", "en": "", "de": "", "it": ""}
+    cur = ""
+    for line in raw.split("\n"):
+        s = line.strip()
+        if s.upper() in ("==HR==", "==EN==", "==DE==", "==IT=="):
+            cur = s.upper().strip("=").lower()
+            continue
+        if cur in out:
+            out[cur] += (line + "\n")
+    out = {k: v.strip() for k, v in out.items()}
+    await db.opisai_users.update_one({"device_id": user["user_id"]}, {"$inc": {"count": 1}}, upsert=True)
+    return out
+
+
 app.include_router(api_router)
 
 app.add_middleware(

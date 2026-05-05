@@ -21,13 +21,65 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { API, getSessionToken } from "../src/api";
 import PaywallModal from "../src/PaywallModal";
 
-type ToolKey = "reply" | "titles" | "hashtags" | "score";
+type ToolKey = "templates" | "reply" | "titles" | "hashtags" | "lastminute" | "score";
 
 const TOOLS: { k: ToolKey; label: string; icon: keyof typeof import("@expo/vector-icons").Ionicons.glyphMap; emoji: string }[] = [
+  { k: "templates", label: "Templates", icon: "document-text", emoji: "📝" },
   { k: "reply", label: "Brzi odgovori", icon: "chatbubbles", emoji: "💬" },
+  { k: "lastminute", label: "Last Minute", icon: "flame", emoji: "🔥" },
   { k: "titles", label: "Naslovi", icon: "trophy", emoji: "🏆" },
   { k: "hashtags", label: "Hashtagovi", icon: "pricetags", emoji: "#️⃣" },
-  { k: "score", label: "Score analiza", icon: "speedometer", emoji: "📊" },
+  { k: "score", label: "Score", icon: "speedometer", emoji: "📊" },
+];
+
+const INSTANT_TEMPLATES = [
+  {
+    id: "avail",
+    name: "Dostupnost",
+    body: "Pozdrav [ime]! 👋\n\nSmještaj je dostupan u terminu [datum]. Slobodno mi javite ako trebate dodatne informacije.\n\nLijep pozdrav,\n[domacin]",
+    fields: [
+      { k: "ime", label: "Ime gosta", ph: "Ana" },
+      { k: "datum", label: "Termin", ph: "15.7. - 22.7.2026" },
+      { k: "domacin", label: "Vaše ime", ph: "Marko" },
+    ],
+  },
+  {
+    id: "price",
+    name: "Cijena",
+    body: "Pozdrav [ime]! 🌞\n\nCijena za [broj] osoba u terminu [datum] iznosi [cijena]€ ukupno (smještajna pristojba uključena).\n\nVeselim se Vašoj rezervaciji!\n[domacin]",
+    fields: [
+      { k: "ime", label: "Ime gosta", ph: "Ana" },
+      { k: "broj", label: "Broj osoba", ph: "4" },
+      { k: "datum", label: "Termin", ph: "15.7. - 22.7." },
+      { k: "cijena", label: "Cijena (€)", ph: "850" },
+      { k: "domacin", label: "Vaše ime", ph: "Marko" },
+    ],
+  },
+  {
+    id: "confirm",
+    name: "Potvrda rezervacije",
+    body: "Pozdrav [ime]! ✅\n\nPotvrđujem rezervaciju za [broj] osoba u terminu [datum]. Ukupna cijena je [cijena]€.\n\nDetalje za check-in šaljem dan prije dolaska.\n\nLijep pozdrav,\n[domacin]",
+    fields: [
+      { k: "ime", label: "Ime gosta", ph: "Ana" },
+      { k: "broj", label: "Broj osoba", ph: "4" },
+      { k: "datum", label: "Termin", ph: "15.7. - 22.7.2026" },
+      { k: "cijena", label: "Cijena (€)", ph: "850" },
+      { k: "domacin", label: "Vaše ime", ph: "Marko" },
+    ],
+  },
+  {
+    id: "checkin",
+    name: "Check-in info",
+    body: "Pozdrav [ime]! 🔑\n\nDobrodošli! Adresa smještaja je: [adresa]\nCheck-in je nakon [vrijeme]. Ključ ćete dobiti od [osoba] (tel. [tel]).\n\nUgodan boravak!\n[domacin]",
+    fields: [
+      { k: "ime", label: "Ime gosta", ph: "Ana" },
+      { k: "adresa", label: "Adresa", ph: "Ulica 1, Split" },
+      { k: "vrijeme", label: "Check-in vrijeme", ph: "15:00" },
+      { k: "osoba", label: "Tko predaje ključ", ph: "domaćinica Marija" },
+      { k: "tel", label: "Telefon", ph: "+385 91 123 4567" },
+      { k: "domacin", label: "Vaše ime", ph: "Marko" },
+    ],
+  },
 ];
 
 const REPLY_TYPES = [
@@ -204,6 +256,89 @@ export default function Tools() {
       </ScrollView>
 
       <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+        {/* TEMPLATES (offline, no AI) */}
+        {tool === "templates" && (
+          <View>
+            <Text style={s.label}>Odaberi template</Text>
+            <View style={s.chipRow}>
+              {INSTANT_TEMPLATES.map((t) => (
+                <TouchableOpacity
+                  key={t.id}
+                  style={[s.pill, tplId === t.id && s.pillSel]}
+                  onPress={() => { setTplId(t.id); setTplVals({}); }}
+                >
+                  <Text style={[s.pillText, tplId === t.id && s.pillTextSel]}>{t.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {tpl.fields.map((f) => (
+              <View key={f.k}>
+                <Text style={s.label}>{f.label}</Text>
+                <TextInput
+                  style={s.input}
+                  value={tplVals[f.k] || ""}
+                  onChangeText={(v) => setTplVals({ ...tplVals, [f.k]: v })}
+                  placeholder={f.ph}
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
+            ))}
+            <View style={s.outBox}>
+              <Text style={s.subTitle}>👁️ Preview (offline, bez AI)</Text>
+              <Text selectable style={s.outText}>{filledTpl}</Text>
+              <View style={s.outActions}>
+                <TouchableOpacity style={s.smallBtn} onPress={() => copy(filledTpl)}>
+                  <Ionicons name="copy" size={16} color="#2563EB" /><Text style={s.smallBtnText}>Kopiraj</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={s.smallBtn} onPress={() => shareText(filledTpl)}>
+                  <Ionicons name="share-social" size={16} color="#2563EB" /><Text style={s.smallBtnText}>Pošalji</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* LAST MINUTE */}
+        {tool === "lastminute" && (
+          <View>
+            <Text style={s.label}>📅 Datum</Text>
+            <TextInput style={s.input} value={lmDate} onChangeText={setLmDate} placeholder="ovaj vikend, 14-16.6." placeholderTextColor="#94A3B8" />
+            <View style={s.rowInputs}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.label}>💸 Popust %</Text>
+                <TextInput style={s.input} value={lmDiscount} onChangeText={setLmDiscount} placeholder="20" placeholderTextColor="#94A3B8" keyboardType="numeric" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.label}>🌙 Br. noći</Text>
+                <TextInput style={s.input} value={lmNights} onChangeText={setLmNights} placeholder="3" placeholderTextColor="#94A3B8" keyboardType="numeric" />
+              </View>
+            </View>
+            <Text style={s.label}>📝 Posebna napomena (opc.)</Text>
+            <TextInput style={[s.input, { minHeight: 70 }]} value={lmNote} onChangeText={setLmNote} placeholder="npr. uključen welcome paket vina..." placeholderTextColor="#94A3B8" multiline />
+            <Text style={s.label}>🌍 Jezik</Text>
+            <View style={s.chipRow}>
+              {REPLY_LANGS.map((l) => (
+                <TouchableOpacity key={l.k} style={[s.pill, language === l.k && s.pillSel]} onPress={() => setLanguage(l.k)}>
+                  <Text style={[s.pillText, language === l.k && s.pillTextSel]}>{l.flag} {l.k}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {!!lmText && (
+              <View style={s.outBox} testID="lm-output">
+                <Text selectable style={s.outText}>{lmText}</Text>
+                <View style={s.outActions}>
+                  <TouchableOpacity style={s.smallBtn} onPress={() => copy(lmText)}><Ionicons name="copy" size={16} color="#2563EB" /><Text style={s.smallBtnText}>Kopiraj</Text></TouchableOpacity>
+                  <TouchableOpacity style={s.smallBtn} onPress={() => shareText(lmText)}><Ionicons name="share-social" size={16} color="#2563EB" /><Text style={s.smallBtnText}>Pošalji</Text></TouchableOpacity>
+                  <TouchableOpacity style={s.smallBtn} onPress={() => translateText(lmText)}>
+                    {translating ? <ActivityIndicator size="small" color="#2563EB" /> : <><Ionicons name="language" size={16} color="#2563EB" /><Text style={s.smallBtnText}>4 jezika</Text></>}
+                  </TouchableOpacity>
+                  <TouchableOpacity style={s.smallBtn} onPress={handleGenerate}><Ionicons name="refresh" size={16} color="#2563EB" /><Text style={s.smallBtnText}>Regeneriraj</Text></TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+
         {/* REPLY */}
         {tool === "reply" && (
           <View>
@@ -330,6 +465,9 @@ export default function Tools() {
                 <View style={s.outActions}>
                   <TouchableOpacity style={s.smallBtn} onPress={() => copy(replyText)}><Ionicons name="copy" size={16} color="#2563EB" /><Text style={s.smallBtnText}>Kopiraj</Text></TouchableOpacity>
                   <TouchableOpacity style={s.smallBtn} onPress={() => shareText(replyText)}><Ionicons name="share-social" size={16} color="#2563EB" /><Text style={s.smallBtnText}>Pošalji</Text></TouchableOpacity>
+                  <TouchableOpacity style={s.smallBtn} onPress={() => translateText(replyText)}>
+                    {translating ? <ActivityIndicator size="small" color="#2563EB" /> : <><Ionicons name="language" size={16} color="#2563EB" /><Text style={s.smallBtnText}>4 jezika</Text></>}
+                  </TouchableOpacity>
                   <TouchableOpacity style={s.smallBtn} onPress={handleGenerate}><Ionicons name="refresh" size={16} color="#2563EB" /><Text style={s.smallBtnText}>Regeneriraj</Text></TouchableOpacity>
                 </View>
               </View>
@@ -477,6 +615,49 @@ export default function Tools() {
       )}
 
       <PaywallModal visible={paywallOpen} onClose={() => setPaywallOpen(false)} />
+
+      {/* Translations modal */}
+      <Modal transparent animationType="slide" visible={translateOpen} onRequestClose={() => setTranslateOpen(false)}>
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(15,23,42,0.5)" }}>
+          <View style={{ backgroundColor: "#FFFFFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 18, maxHeight: "85%" }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <Text style={{ fontSize: 18, fontWeight: "800", color: "#0F172A" }}>🌍 Prijevodi (4 jezika)</Text>
+              <TouchableOpacity onPress={() => setTranslateOpen(false)}>
+                <Ionicons name="close" size={26} color="#0F172A" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {[
+                { k: "hr", flag: "🇭🇷", name: "Hrvatski" },
+                { k: "en", flag: "🇬🇧", name: "Engleski" },
+                { k: "de", flag: "🇩🇪", name: "Njemački" },
+                { k: "it", flag: "🇮🇹", name: "Talijanski" },
+              ].map((l) => {
+                const t = (translations as any)[l.k] || "";
+                if (!t) return null;
+                return (
+                  <View key={l.k} style={{ marginBottom: 14, padding: 14, backgroundColor: "#F8FAFC", borderRadius: 14, borderColor: "#E2E8F0", borderWidth: 1 }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                      <Text style={{ fontSize: 14, fontWeight: "700", color: "#0F172A" }}>{l.flag}  {l.name}</Text>
+                      <TouchableOpacity style={s.smallBtn} onPress={() => copy(t)}>
+                        <Ionicons name="copy" size={14} color="#2563EB" /><Text style={s.smallBtnText}>Kopiraj</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <Text selectable style={{ fontSize: 13, color: "#0F172A", lineHeight: 20 }}>{t}</Text>
+                  </View>
+                );
+              })}
+              <TouchableOpacity
+                style={[s.cta, { marginTop: 4, marginBottom: 18 }]}
+                onPress={() => copy(`🇭🇷 ${translations.hr || ""}\n\n🇬🇧 ${translations.en || ""}\n\n🇩🇪 ${translations.de || ""}\n\n🇮🇹 ${translations.it || ""}`)}
+              >
+                <Ionicons name="copy" size={20} color="#FFFFFF" />
+                <Text style={s.ctaText}>Kopiraj sve jezike</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
