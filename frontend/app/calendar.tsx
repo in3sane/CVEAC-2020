@@ -17,6 +17,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Calendar, LocaleConfig, DateData } from "react-native-calendars";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  scheduleReminder,
+  cancelReminders,
+  sendTestNotification,
+  ensureNotificationsPermission,
+} from "../src/notifications";
 
 // ----------------- Croatian locale -----------------
 LocaleConfig.locales["hr"] = {
@@ -71,9 +77,50 @@ type Reservation = {
   price: number;
   notes: string;
   createdAt: number;
+  /** scheduled local notification ids */
+  notificationIds?: string[];
 };
 
 const STORAGE_KEY = "stayboost.reservations.v1";
+
+// ----------------- Reminder helpers -----------------
+async function scheduleReservationReminders(
+  guestName: string,
+  checkIn: string,
+  checkOut: string
+): Promise<string[]> {
+  const ids: string[] = [];
+  const dayBefore = addDays(checkIn, -1);
+  const checkoutDayBefore = addDays(checkOut, -1);
+
+  const r1 = await scheduleReminder({
+    title: "🛎️ Sutra dolazi gost",
+    body: `${guestName} dolazi sutra (${formatNice(checkIn)}). Pripremi smještaj!`,
+    dateStr: dayBefore,
+    hour: 18,
+  });
+  if (r1) ids.push(r1);
+
+  const r2 = await scheduleReminder({
+    title: "🏠 Danas dolazi gost",
+    body: `${guestName} dolazi danas (${formatNice(checkIn)}). Provjeri ključeve!`,
+    dateStr: checkIn,
+    hour: 9,
+  });
+  if (r2) ids.push(r2);
+
+  if (compareDate(checkoutDayBefore, checkIn) >= 0) {
+    const r3 = await scheduleReminder({
+      title: "👋 Sutra check-out",
+      body: `${guestName} odlazi sutra (${formatNice(checkOut)}). Pripremi čišćenje!`,
+      dateStr: checkoutDayBefore,
+      hour: 18,
+    });
+    if (r3) ids.push(r3);
+  }
+
+  return ids;
+}
 
 // ----------------- Helpers -----------------
 const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
@@ -304,11 +351,34 @@ export default function CalendarScreen() {
 
     const num = parseFloat(price.replace(",", ".")) || 0;
 
+    // Cancel old reminders if editing
+    if (editingId) {
+      const old = reservations.find((r) => r.id === editingId);
+      if (old?.notificationIds?.length) {
+        await cancelReminders(old.notificationIds);
+      }
+    }
+
+    // Schedule new reminders
+    const notificationIds = await scheduleReservationReminders(
+      guestName.trim(),
+      checkIn,
+      checkOut
+    );
+
     let next: Reservation[];
     if (editingId) {
       next = reservations.map((r) =>
         r.id === editingId
-          ? { ...r, guestName: guestName.trim(), checkIn, checkOut, price: num, notes: notes.trim() }
+          ? {
+              ...r,
+              guestName: guestName.trim(),
+              checkIn,
+              checkOut,
+              price: num,
+              notes: notes.trim(),
+              notificationIds,
+            }
           : r
       );
     } else {
@@ -322,12 +392,22 @@ export default function CalendarScreen() {
           price: num,
           notes: notes.trim(),
           createdAt: Date.now(),
+          notificationIds,
         },
       ];
     }
 
     await persist(next);
     setModalOpen(false);
+
+    if (notificationIds.length > 0) {
+      Alert.alert(
+        "✅ Spremljeno",
+        `Postavljeno ${notificationIds.length} ${
+          notificationIds.length === 1 ? "podsjetnik" : "podsjetnika"
+        } 🔔\n\n• Dan prije dolaska (18:00)\n• Na dan dolaska (09:00)\n• Dan prije odlaska (18:00)`
+      );
+    }
   };
 
   const handleDelete = (r: Reservation) => {
@@ -340,12 +420,35 @@ export default function CalendarScreen() {
           text: "Obriši",
           style: "destructive",
           onPress: async () => {
+            if (r.notificationIds?.length) {
+              await cancelReminders(r.notificationIds);
+            }
             await persist(reservations.filter((x) => x.id !== r.id));
             setModalOpen(false);
           },
         },
       ]
     );
+  };
+
+  const handleTestNotification = async () => {
+    const ok = await ensureNotificationsPermission();
+    if (!ok) {
+      Alert.alert(
+        "Dozvole potrebne",
+        "Aplikacija nema dozvolu za slanje obavijesti. Otvori postavke uređaja → Obavijesti → StayBoost AI → uključi obavijesti."
+      );
+      return;
+    }
+    const sent = await sendTestNotification();
+    if (sent) {
+      Alert.alert(
+        "🔔 Test podsjetnik poslan",
+        "Stići će za 5 sekundi. Ako želiš zatvori aplikaciju da vidiš kako izgleda obavijest."
+      );
+    } else {
+      Alert.alert("Greška", "Nije moguće poslati test obavijest na ovom uređaju.");
+    }
   };
 
   // ----------------- Render -----------------
@@ -365,8 +468,15 @@ export default function CalendarScreen() {
         </TouchableOpacity>
         <View style={{ flex: 1, marginLeft: 8 }}>
           <Text style={styles.h1}>Rezervacije 📅</Text>
-          <Text style={styles.subtitle}>Pregled slobodnih i zauzetih datuma</Text>
+          <Text style={styles.subtitle}>Slobodni / zauzeti datumi  •  🔔 podsjetnici</Text>
         </View>
+        <TouchableOpacity
+          style={[styles.iconBtn, { marginRight: 8 }]}
+          onPress={handleTestNotification}
+          testID="cal-test-notif"
+        >
+          <Ionicons name="notifications" size={20} color="#F59E0B" />
+        </TouchableOpacity>
         <TouchableOpacity
           style={[styles.iconBtn, { backgroundColor: "#2563EB" }]}
           onPress={() => openAdd()}
