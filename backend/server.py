@@ -712,6 +712,142 @@ async def paypal_capture(order_id: str, request: Request):
     return {"status": status, "is_premium": paid}
 
 
+@api_router.post("/tools/quick-reply")
+async def tool_quick_reply(payload: dict, request: Request):
+    user = await require_user(request)
+    udoc = await db.opisai_users.find_one({"device_id": user["user_id"]}, {"_id": 0}) or {}
+    is_premium = bool(udoc.get("is_premium", False))
+    count = int(udoc.get("count", 0))
+    if not is_premium and count >= FREE_LIMIT:
+        raise HTTPException(status_code=402, detail="Iskoristili ste 5 besplatnih generiranja. Otključajte premium.")
+
+    msg_type = payload.get("type", "Dostupnost")
+    tone = payload.get("tone", "Profesionalno")
+    language = payload.get("language", "Hrvatski")
+    guest = payload.get("guest_name", "")
+    arrive = payload.get("arrive", "")
+    depart = payload.get("depart", "")
+    persons = payload.get("persons", "")
+    price = payload.get("price", "")
+    extra = payload.get("extra", "")
+
+    prompt = (
+        f"Generiraj kratki odgovor (3-5 rečenica) gostu na {language} jeziku, ton: {tone}.\n"
+        f"Tip poruke: {msg_type}\n"
+        f"Ime gosta: {guest or '(nepoznato)'}\n"
+        f"Datumi: {arrive or '?'} → {depart or '?'}\n"
+        f"Broj osoba: {persons or '?'}\n"
+        f"Cijena: {price or '?'}\n"
+        f"Dodatne napomene: {extra or '-'}\n\n"
+        "Pravila: profesionalan, ljubazan i jasan ton. Bez emojija osim 1 na kraju. "
+        f"Piši ISKLJUČIVO na {language} jeziku. Završi pozdravom."
+    )
+    try:
+        text = await call_llm(prompt, session_id=f"reply-{user['user_id']}-{uuid.uuid4()}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI servis: {e}")
+    await db.opisai_users.update_one({"device_id": user["user_id"]}, {"$inc": {"count": 1}}, upsert=True)
+    return {"text": text}
+
+
+@api_router.post("/tools/titles")
+async def tool_titles(payload: dict, request: Request):
+    user = await require_user(request)
+    udoc = await db.opisai_users.find_one({"device_id": user["user_id"]}, {"_id": 0}) or {}
+    if not udoc.get("is_premium") and int(udoc.get("count", 0)) >= FREE_LIMIT:
+        raise HTTPException(status_code=402, detail="Iskoristili ste 5 besplatnih generiranja.")
+
+    desc = payload.get("description", "")
+    language = payload.get("language", "Hrvatski")
+    prompt = (
+        f"Na osnovu sljedećeg opisa smještaja/oglasa generiraj 5 različitih kratkih naslova na {language} jeziku, "
+        f"svaki u zasebnom redu, BEZ numeriranja i bez emojija. Naslovi moraju biti privlačni, prodajno orijentirani i različiti po stilu.\n\n"
+        f"Opis: {desc or '(nije naveden, koristi maštu)'}"
+    )
+    try:
+        text = await call_llm(prompt, session_id=f"titles-{user['user_id']}-{uuid.uuid4()}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI servis: {e}")
+    titles = [t.strip("•-* \t").strip() for t in text.split("\n") if t.strip()][:5]
+    await db.opisai_users.update_one({"device_id": user["user_id"]}, {"$inc": {"count": 1}}, upsert=True)
+    return {"titles": titles}
+
+
+@api_router.post("/tools/hashtags")
+async def tool_hashtags(payload: dict, request: Request):
+    user = await require_user(request)
+    udoc = await db.opisai_users.find_one({"device_id": user["user_id"]}, {"_id": 0}) or {}
+    if not udoc.get("is_premium") and int(udoc.get("count", 0)) >= FREE_LIMIT:
+        raise HTTPException(status_code=402, detail="Iskoristili ste 5 besplatnih generiranja.")
+
+    desc = payload.get("description", "")
+    language = payload.get("language", "Hrvatski")
+    prompt = (
+        f"Na osnovu sljedećeg oglasa generiraj:\n"
+        f"1. 15-20 Instagram hashtagova (engleski + hrvatski mix, počinju s #, jedan po retku)\n"
+        f"2. 8-10 SEO ključnih riječi (zarez-odvojeno, bez #, na {language} jeziku)\n\n"
+        f"Format odgovora STRIKTNO:\n"
+        f"HASHTAGS:\n"
+        f"#tag1\n#tag2\n...\n\n"
+        f"KEYWORDS:\nkljucna1, kljucna2, ...\n\n"
+        f"Opis: {desc or '(generički apartman/smještaj)'}"
+    )
+    try:
+        text = await call_llm(prompt, session_id=f"hash-{user['user_id']}-{uuid.uuid4()}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI servis: {e}")
+    hashtags: list = []
+    keywords = ""
+    section = None
+    for line in text.split("\n"):
+        s = line.strip()
+        if s.upper().startswith("HASHTAGS"):
+            section = "h"
+            continue
+        if s.upper().startswith("KEYWORDS"):
+            section = "k"
+            continue
+        if section == "h" and s.startswith("#"):
+            hashtags.append(s.split()[0])
+        elif section == "k" and s:
+            keywords += (" " + s)
+    await db.opisai_users.update_one({"device_id": user["user_id"]}, {"$inc": {"count": 1}}, upsert=True)
+    return {"hashtags": hashtags[:20], "keywords": keywords.strip()}
+
+
+@api_router.post("/tools/score")
+async def tool_score(payload: dict, request: Request):
+    user = await require_user(request)
+    text = (payload or {}).get("text", "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Unesite tekst za analizu.")
+    prompt = (
+        "Analiziraj sljedeći oglas i vrati STROGO JSON format (bez markdown blokova) sa sljedećim poljima:\n"
+        '{"score": <0-100 cijeli broj>, "length_ok": <bool>, "has_keywords": <bool>, '
+        '"emotional_tone": <bool>, "has_cta": <bool>, "tips": [<3 kratka konkretna savjeta na hrvatskom>]}\n\n'
+        "Score se računa po: dužina opisa (25%), prisutnost ključnih riječi (25%), emocionalni ton (25%), "
+        "poziv na akciju / CTA (25%).\n\n"
+        f"Oglas:\n{text[:3000]}"
+    )
+    try:
+        raw = await call_llm(prompt, session_id=f"score-{user['user_id']}-{uuid.uuid4()}")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI servis: {e}")
+    import json as _json
+    cleaned = raw.strip().lstrip("`").rstrip("`")
+    if cleaned.lower().startswith("json"):
+        cleaned = cleaned[4:].strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    parsed: dict = {"score": 60, "tips": ["AI nije vratio JSON, pokušajte ponovno."]}
+    if start != -1 and end != -1:
+        try:
+            parsed = _json.loads(cleaned[start:end + 1])
+        except Exception:
+            pass
+    return parsed
+
+
 app.include_router(api_router)
 
 app.add_middleware(

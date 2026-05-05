@@ -269,6 +269,13 @@ export default function Home() {
           </Text>
         </View>
         <TouchableOpacity
+          style={[styles.iconBtn, { marginLeft: 8 }]}
+          onPress={() => router.push("/tools")}
+          testID="tools-btn"
+        >
+          <Ionicons name="construct" size={22} color="#2563EB" />
+        </TouchableOpacity>
+        <TouchableOpacity
           style={styles.iconBtn}
           onPress={() => router.push("/history")}
           testID="history-btn"
