@@ -22,6 +22,9 @@ import {
   cancelReminders,
   sendTestNotification,
   ensureNotificationsPermission,
+  notificationsSupported,
+  isRunningInExpoGo,
+  NOT_SUPPORTED_MESSAGE,
 } from "../src/notifications";
 
 // ----------------- Croatian locale -----------------
@@ -432,6 +435,10 @@ export default function CalendarScreen() {
   };
 
   const handleTestNotification = async () => {
+    if (!notificationsSupported()) {
+      Alert.alert("Podsjetnici nedostupni", NOT_SUPPORTED_MESSAGE);
+      return;
+    }
     const ok = await ensureNotificationsPermission();
     if (!ok) {
       Alert.alert(
@@ -475,7 +482,11 @@ export default function CalendarScreen() {
           onPress={handleTestNotification}
           testID="cal-test-notif"
         >
-          <Ionicons name="notifications" size={20} color="#F59E0B" />
+          <Ionicons
+            name={notificationsSupported() ? "notifications" : "notifications-off"}
+            size={20}
+            color={notificationsSupported() ? "#F59E0B" : "#94A3B8"}
+          />
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.iconBtn, { backgroundColor: "#2563EB" }]}
@@ -580,6 +591,16 @@ export default function CalendarScreen() {
             </View>
           </View>
         </View>
+
+        {/* Expo Go warning */}
+        {isRunningInExpoGo() ? (
+          <View style={styles.expoGoBanner}>
+            <Ionicons name="information-circle" size={18} color="#92400E" />
+            <Text style={styles.expoGoText}>
+              {NOT_SUPPORTED_MESSAGE}
+            </Text>
+          </View>
+        ) : null}
 
         {/* Stats */}
         <View style={styles.statsRow}>
@@ -887,6 +908,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   legendText: { fontSize: 12, color: "#64748B", fontWeight: "600" },
+  expoGoBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FEF3C7",
+    borderColor: "#FCD34D",
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginHorizontal: 16,
+    marginTop: 12,
+  },
+  expoGoText: {
+    flex: 1,
+    fontSize: 12,
+    color: "#92400E",
+    fontWeight: "600",
+    lineHeight: 17,
+  },
   statsRow: {
     flexDirection: "row",
     gap: 8,
