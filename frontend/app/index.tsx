@@ -33,21 +33,10 @@ import PaywallModal from "../src/PaywallModal";
 const AD_TYPES = [
   "Apartman",
   "Kuća za odmor",
-  "Booking.com opis",
   "Airbnb opis",
-  "Nekretnina - stan",
-  "Nekretnina - kuća",
-  "Proizvod za prodaju",
-  "Njuškalo oglas",
-  "Facebook Marketplace",
-  "eBay oglas",
-  "Index oglasi",
-  "Auto oglas",
-  "Motocikl",
-  "Kombi",
-  "Usluga",
-  "Posao / zapošljavanje",
-  "Tečaj / edukacija",
+  "Booking.com opis",
+  "Instagram opis",
+  "Facebook opis",
 ];
 
 const STYLES_LIST = [
@@ -65,9 +54,6 @@ const LANGUAGES: { k: string; flag: string }[] = [
   { k: "Engleski", flag: "🇬🇧" },
   { k: "Njemački", flag: "🇩🇪" },
   { k: "Talijanski", flag: "🇮🇹" },
-  { k: "Slovenski", flag: "🇸🇮" },
-  { k: "Francuski", flag: "🇫🇷" },
-  { k: "Španjolski", flag: "🇪🇸" },
 ];
 
 const MAX_DETAILS = 800;
@@ -107,19 +93,13 @@ export default function Home() {
   const isAccommodation = [
     "Apartman",
     "Kuća za odmor",
-    "Booking.com opis",
     "Airbnb opis",
-    "Nekretnina - stan",
-    "Nekretnina - kuća",
+    "Booking.com opis",
+    "Instagram opis",
+    "Facebook opis",
   ].includes(adType);
-  const isCar = ["Auto oglas", "Motocikl", "Kombi"].includes(adType);
-  const isProduct = [
-    "Proizvod za prodaju",
-    "Njuškalo oglas",
-    "Facebook Marketplace",
-    "eBay oglas",
-    "Index oglasi",
-  ].includes(adType);
+  const isCar = false;
+  const isProduct = false;
 
   const toggleAmenity = (a: string) => {
     setAmenities((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
