@@ -90,6 +90,7 @@ export default function RootLayout() {
         <Stack.Screen name="profile" />
         <Stack.Screen name="tools" />
         <Stack.Screen name="settings" />
+        <Stack.Screen name="calendar" />
       </Stack>
     </SafeAreaProvider>
   );

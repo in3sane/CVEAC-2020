@@ -276,7 +276,14 @@ export default function Home() {
           <Ionicons name="construct" size={22} color="#2563EB" />
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.iconBtn}
+          style={[styles.iconBtn, { marginLeft: 8 }]}
+          onPress={() => router.push("/calendar")}
+          testID="calendar-btn"
+        >
+          <Ionicons name="calendar" size={22} color="#10B981" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.iconBtn, { marginLeft: 8 }]}
           onPress={() => router.push("/history")}
           testID="history-btn"
         >
