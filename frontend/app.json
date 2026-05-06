@@ -9,12 +9,15 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
+      "bundleIdentifier": "com.easyboostlabs.stayboostai",
       "supportsTablet": true,
       "infoPlist": {
         "NSUserNotificationsUsageDescription": "Podsjetnici za dolazak i odlazak gostiju"
       }
     },
     "android": {
+      "package": "com.easyboostlabs.stayboostai",
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#000"
