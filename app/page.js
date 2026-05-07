@@ -96,7 +96,13 @@ function Logo({ size = 'md' }) {
 }
 
 /* ---------------- Landing ---------------- */
-const DEMO_PROPERTY_ID = '00000000-0000-0000-0000-000000000001'
+const DEMO_PROPERTY_ID = 'bfb8e3aa-aaa5-4a23-bd5b-417fd9deed0d'
+
+function getDemoUrl() {
+  if (typeof window === 'undefined') return ''
+  const base = process.env.NEXT_PUBLIC_BASE_URL || window.location.origin
+  return `${base.replace(/\/$/, '')}/g/${DEMO_PROPERTY_ID}`
+}
 
 function Landing({ onAuth }) {
   // Force dark mode on landing for premium feel; restore on unmount
@@ -294,7 +300,7 @@ function HowItWorks() {
 }
 
 function LiveDemo() {
-  const demoUrl = typeof window !== 'undefined' ? `${window.location.origin}/g/${DEMO_PROPERTY_ID}` : ''
+  const demoUrl = getDemoUrl()
   return (
     <section id="demo" className="container py-24 md:py-32 scroll-mt-20">
       <div className="rounded-[2.5rem] border border-white/10 bg-gradient-to-br from-zinc-900 via-zinc-900/40 to-zinc-950 p-8 md:p-16 relative overflow-hidden">
