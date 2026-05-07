@@ -955,8 +955,8 @@ function AISuggestDialog({ open, onClose, token, propertyId, property, category,
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-2xl rounded-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="font-display text-2xl flex items-center gap-2"><Wand2 className="h-5 w-5" />AI suggestions</DialogTitle>
-          <DialogDescription>GPT-5 picks {category} based on your property's location. Pick what you like.</DialogDescription>
+          <DialogTitle className="font-display text-2xl flex items-center gap-2"><Wand2 className="h-5 w-5" />Smart suggestions</DialogTitle>
+          <DialogDescription>Verified {category} from Google Maps with real ratings and photos.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 mt-2">
           {loading ? (
@@ -981,7 +981,11 @@ function AISuggestDialog({ open, onClose, token, propertyId, property, category,
                       <div className="font-semibold">{it.name}</div>
                       {it.rating > 0 && (
                         <div className="flex items-center gap-0.5 text-xs">
-                          <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{Number(it.rating).toFixed(1)}
+                          <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />
+                          <span className="font-medium">{Number(it.rating).toFixed(1)}</span>
+                          {it.userRatingCount > 0 && (
+                            <span className="text-muted-foreground">· {it.userRatingCount.toLocaleString()} reviews</span>
+                          )}
                         </div>
                       )}
                       {it.websiteUrl && (
@@ -991,6 +995,9 @@ function AISuggestDialog({ open, onClose, token, propertyId, property, category,
                     {it.description && <p className="text-sm text-muted-foreground mt-1">{it.description}</p>}
                     {it.address && <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1"><MapPin className="h-3 w-3" />{it.address}</p>}
                   </div>
+                  {it.imageUrl && (
+                    <img src={it.imageUrl} alt="" className="h-20 w-20 rounded-xl object-cover shrink-0" />
+                  )}
                   <div className={`h-6 w-6 rounded-full border-2 flex items-center justify-center shrink-0 ${selected.has(i) ? 'bg-primary border-primary' : 'border-border'}`}>
                     {selected.has(i) && <svg className="h-3 w-3 text-primary-foreground" viewBox="0 0 12 12"><path fill="currentColor" d="M4.5 8.5L2 6l-1 1 3.5 3.5L11 4 10 3z" /></svg>}
                   </div>
