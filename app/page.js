@@ -915,6 +915,7 @@ function AISuggestDialog({ open, onClose, token, propertyId, property, category,
       method: 'POST',
       token,
       body: { category, count: 6, location: locationOverride },
+      timeout: 120000,
     })
       .then(({ suggestions, debug }) => {
         console.log('[AI Suggest] received', suggestions?.length, 'items', debug)

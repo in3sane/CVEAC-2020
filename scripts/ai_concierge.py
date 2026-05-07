@@ -71,10 +71,11 @@ async def run_suggest(api_key, data):
     location = data.get('location', '').strip()
     existing = data.get('existing', [])
     count = int(data.get('count', 6))
-    model = data.get('model', 'gpt-5')
+    # Default to gpt-5-mini for suggestions: 5-10x faster than gpt-5, plenty of quality for local picks
+    model = data.get('model', 'gpt-5-mini')
     session_id = f"suggest-{category}"
 
-    log(f'Suggesting {count} {category} near "{location}"; existing={len(existing)}')
+    log(f'Suggesting {count} {category} near "{location}" using {model}; existing={len(existing)}')
 
     if not location:
         print(json.dumps({"suggestions": [], "error": "No location provided"}))
@@ -85,11 +86,11 @@ async def run_suggest(api_key, data):
     category_hints = {
         'restaurants': 'authentic local restaurants, taverns (konobas), bistros — prefer family-run and locally beloved over tourist traps',
         'beaches': 'best swimming beaches, lakes, river spots — sandy, pebbled, or hidden coves',
-        'bars': 'characterful bars, wine bars, craft beer pubs, cocktail spots',
+        'bars': 'characterful bars, wine bars, craft beer pubs, cocktail spots, cafés that serve drinks in the evening',
         'attractions': 'top sights, castles, museums, viewpoints, natural landmarks (caves, canyons, lakes), historic sites',
         'activities': 'outdoor activities, hikes, water sports, bike routes, guided tours, family-friendly experiences',
         'shops': 'distinctive boutiques, local markets, artisan workshops, food shops with regional specialties',
-        'nightlife': 'late-night bars, clubs, live music venues',
+        'nightlife': 'late-night bars, clubs, live music venues, evening hangouts',
         'hiddenGems': 'lesser-known places loved by locals — secret viewpoints, off-beat eateries, quiet spots, niche experiences',
     }
     hint = category_hints.get(category, category)
@@ -97,8 +98,9 @@ async def run_suggest(api_key, data):
     system = (
         f"You are a deeply knowledgeable local travel expert. "
         f"For the given location, recommend {hint}. "
+        f"IMPORTANT: If the location is a small town/village with few options, expand naturally to nearby villages and the surrounding region (within ~30 km). Always return at least 4 useful options. "
         f"Use real, currently-existing places that you know about. If unsure of exact details, infer the most likely real spot and keep address conservative. "
-        f"Output ONLY a valid JSON array (no markdown, no commentary). "
+        f"Output ONLY a valid JSON array (no markdown, no commentary, no preamble). "
         f"Each object has keys: "
         f'"name" (string), '
         f'"description" (1-2 sentence string explaining why a guest should go), '
@@ -111,7 +113,7 @@ async def run_suggest(api_key, data):
     user = (
         f"Location: {location}\n"
         f"Category: {category}\n"
-        f"Number of suggestions: exactly {count}\n"
+        f"Number of suggestions: {count} (return at least 4 even if you must include nearby villages within ~30 km)\n"
         f"Avoid duplicates of: {existing_text}\n\n"
         f"Return ONLY the JSON array, nothing else."
     )
