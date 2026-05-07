@@ -4,6 +4,7 @@ import { signToken, hashPassword, comparePassword, getAuthUser } from '@/lib/aut
 import { v4 as uuidv4 } from 'uuid';
 import { spawn } from 'child_process';
 import { uploadImage, isSupabaseConfigured } from '@/lib/supabase';
+import { searchPlaces, mapPlaceToRec, isPlacesConfigured } from '@/lib/places';
 
 function json(data, init = {}) {
   return NextResponse.json(data, init);
@@ -255,26 +256,78 @@ export async function POST(request, { params }) {
       if (!p) return err('Not found', 404);
       const category = body.category || 'restaurants';
       const count = Math.min(8, Math.max(3, body.count || 6));
-      // Allow location override from frontend (so unsaved edits work)
       const overrideLoc = body.location || {};
       const merged = {
         address: overrideLoc.address || p.location?.address || '',
         city: overrideLoc.city || p.location?.city || '',
         country: overrideLoc.country || p.location?.country || '',
+        lat: overrideLoc.lat ?? p.location?.lat ?? null,
+        lng: overrideLoc.lng ?? p.location?.lng ?? null,
       };
       const locationStr = [merged.address, merged.city, merged.country].filter(Boolean).join(', ');
-      console.log('[ai-suggest] property:', p.name, 'category:', category, 'location:', locationStr);
+      console.log('[suggest] property:', p.name, 'category:', category, 'location:', locationStr, 'lat/lng:', merged.lat, merged.lng);
       if (!locationStr) {
-        return err('Please enter at least the city of your property before requesting AI suggestions.', 400);
+        return err('Please enter at least the city of your property before requesting suggestions.', 400);
       }
-      const existing = (p.recommendations?.[category] || []).map(r => r.name).filter(Boolean);
+
+      const existingNames = (p.recommendations?.[category] || []).map(r => (r.name || '').toLowerCase().trim()).filter(Boolean);
+      const lang = body.lang || 'en';
+
+      // PRIMARY: Google Places API (verified real businesses with real Google ratings)
+      let placesResults = [];
+      let usedPlaces = false;
+      if (isPlacesConfigured()) {
+        const t0 = Date.now();
+        // If lat/lng missing, geocode silently
+        let lat = merged.lat, lng = merged.lng;
+        if ((lat == null || lng == null) && locationStr) {
+          try {
+            const geoUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(locationStr)}`;
+            const geoRes = await fetch(geoUrl, { headers: { 'User-Agent': 'StayPilot/1.0' } });
+            if (geoRes.ok) {
+              const geo = await geoRes.json();
+              if (geo?.[0]) { lat = parseFloat(geo[0].lat); lng = parseFloat(geo[0].lon); }
+            }
+          } catch {}
+        }
+        const radius = ['beaches'].includes(category) ? 80000 : 30000; // beaches: 80km radius
+        const result = await searchPlaces({ category, locationText: locationStr, lat, lng, radius, count: count + 4, languageCode: lang });
+        console.log('[suggest] places took', Date.now() - t0, 'ms, got', result.places.length, 'raw places');
+        if (result.error) console.log('[suggest] places error:', result.error);
+        const mapped = result.places.map(mapPlaceToRec);
+        // Filter: must have name; filter duplicates already in property; sort by rating*log(review_count)
+        const score = (r) => {
+          const rating = r.rating || 0;
+          const cnt = r.userRatingCount || 0;
+          return rating * Math.log10(cnt + 10);
+        };
+        placesResults = mapped
+          .filter(r => r.name && !existingNames.includes(r.name.toLowerCase().trim()))
+          .sort((a, b) => score(b) - score(a))
+          .slice(0, count);
+        usedPlaces = placesResults.length > 0;
+      }
+
+      if (usedPlaces) {
+        return json({
+          suggestions: placesResults,
+          source: 'google_places',
+          debug: { location: locationStr, category, count: placesResults.length },
+        });
+      }
+
+      // FALLBACK: AI generation (gpt-4o-mini)
       const t0 = Date.now();
-      const result = await callPython({ mode: 'suggest', category, location: locationStr, existing, count, model: 'gpt-4o-mini' });
-      console.log('[ai-suggest] took', Date.now() - t0, 'ms, got', (result.suggestions || []).length, 'suggestions');
+      const result = await callPython({ mode: 'suggest', category, location: locationStr, existing: existingNames, count, model: 'gpt-4o-mini' });
+      console.log('[suggest] AI fallback took', Date.now() - t0, 'ms, got', (result.suggestions || []).length, 'suggestions');
       if (result.error && (!result.suggestions || result.suggestions.length === 0)) {
-        return err('AI could not generate suggestions: ' + result.error, 502);
+        return err('Could not generate suggestions: ' + result.error, 502);
       }
-      return json({ suggestions: result.suggestions || [], debug: { location: locationStr, category, count: (result.suggestions || []).length } });
+      return json({
+        suggestions: result.suggestions || [],
+        source: 'ai',
+        debug: { location: locationStr, category, count: (result.suggestions || []).length },
+      });
     }
 
     const scanMatch = path.match(/^public\/properties\/([^/]+)\/event$/);
