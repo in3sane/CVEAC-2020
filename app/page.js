@@ -96,7 +96,7 @@ function Logo({ size = 'md' }) {
 }
 
 /* ---------------- Landing ---------------- */
-const DEMO_PROPERTY_ID = 'bfb8e3aa-aaa5-4a23-bd5b-417fd9deed0d'
+const DEMO_PROPERTY_ID = '00000000-0000-0000-0000-000000000001'
 
 function Landing({ onAuth }) {
   // Force dark mode on landing for premium feel; restore on unmount
