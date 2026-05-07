@@ -10,6 +10,7 @@ import {
   Languages, BarChart3, Building2, Star, ShieldCheck, Eye, Settings, X, Wand2,
   ChefHat, Waves, Martini, Camera, Bike, ShoppingBag, Music, Gem, MessageCircle,
   Send, Smartphone, ArrowLeft, Loader2, Search, Home, BookOpen, Phone, RefreshCw,
+  Globe2, Zap, Check,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '@/components/ui/accordion'
 import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
 import api from '@/lib/api'
@@ -94,86 +96,391 @@ function Logo({ size = 'md' }) {
 }
 
 /* ---------------- Landing ---------------- */
-function Landing({ onAuth }) {
-  return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="container flex items-center justify-between py-5">
-        <Logo />
-        <nav className="flex items-center gap-2">
-          <ThemeToggle />
-          <Button variant="ghost" onClick={() => onAuth('login')}>Sign in</Button>
-          <Button onClick={() => onAuth('register')} className="rounded-full">Get started</Button>
-        </nav>
-      </header>
+const DEMO_PROPERTY_ID = 'bfb8e3aa-aaa5-4a23-bd5b-417fd9deed0d'
 
-      <section className="container grid lg:grid-cols-2 gap-10 lg:gap-16 pt-10 lg:pt-20 pb-16">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} className="flex flex-col justify-center">
-          <Badge variant="secondary" className="w-fit mb-5 rounded-full px-3 py-1.5 glass">
-            <Sparkles className="h-3 w-3 mr-1.5" /> AI concierge for every stay
+function Landing({ onAuth }) {
+  // Force dark mode on landing for premium feel; restore on unmount
+  useEffect(() => {
+    const wasDark = document.documentElement.classList.contains('dark')
+    document.documentElement.classList.add('dark')
+    return () => { if (!wasDark) document.documentElement.classList.remove('dark') }
+  }, [])
+
+  const scrollTo = (id) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 relative overflow-x-hidden">
+      {/* Ambient gradient blobs */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
+        <div className="absolute -top-40 -left-40 h-[500px] w-[500px] rounded-full bg-amber-500/15 blur-[120px]" />
+        <div className="absolute top-1/3 -right-40 h-[400px] w-[400px] rounded-full bg-violet-500/15 blur-[120px]" />
+        <div className="absolute bottom-0 left-1/3 h-[400px] w-[400px] rounded-full bg-emerald-500/10 blur-[120px]" />
+      </div>
+
+      <LandingNav onAuth={onAuth} scrollTo={scrollTo} />
+      <Hero onAuth={onAuth} scrollTo={scrollTo} />
+      <Features />
+      <HowItWorks />
+      <LiveDemo />
+      <Pricing onAuth={onAuth} />
+      <Testimonials />
+      <FAQ />
+      <CTAFooter onAuth={onAuth} />
+      <LandingFooter />
+    </div>
+  )
+}
+
+function LandingNav({ onAuth, scrollTo }) {
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    window.addEventListener('scroll', onScroll)
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  const link = 'text-sm text-zinc-400 hover:text-white transition'
+  return (
+    <header className={`sticky top-0 z-40 transition-all ${scrolled ? 'backdrop-blur-xl bg-zinc-950/80 border-b border-white/5' : ''}`}>
+      <div className="container flex items-center justify-between py-4">
+        <Logo />
+        <nav className="hidden md:flex items-center gap-7">
+          <button onClick={() => scrollTo('features')} className={link}>Features</button>
+          <button onClick={() => scrollTo('how')} className={link}>How it works</button>
+          <button onClick={() => scrollTo('demo')} className={link}>Demo</button>
+          <button onClick={() => scrollTo('pricing')} className={link}>Pricing</button>
+          <button onClick={() => scrollTo('faq')} className={link}>FAQ</button>
+        </nav>
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={() => onAuth('login')} className="text-zinc-300 hover:text-white hover:bg-white/5 rounded-full">Sign in</Button>
+          <Button size="sm" onClick={() => onAuth('register')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200">Get started</Button>
+        </div>
+      </div>
+    </header>
+  )
+}
+
+function Hero({ onAuth, scrollTo }) {
+  return (
+    <section className="container pt-12 md:pt-20 pb-24 md:pb-32 relative">
+      <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }} className="relative z-10">
+          <Badge variant="outline" className="rounded-full border-white/15 bg-white/5 text-zinc-300 px-3 py-1.5 mb-6 backdrop-blur">
+            <Sparkles className="h-3 w-3 mr-1.5 text-amber-400" /> AI-powered digital concierge
           </Badge>
-          <h1 className="font-display text-5xl md:text-7xl font-semibold tracking-tight leading-[1.02]">
-            The paper guidebook is dead.
-            <span className="block text-muted-foreground italic mt-2">Replace it with something guests love.</span>
+          <h1 className="font-display text-5xl md:text-7xl lg:text-[5.5rem] tracking-tight leading-[0.98] font-semibold">
+            AI Digital Concierge
+            <span className="block bg-gradient-to-r from-amber-300 via-amber-200 to-rose-200 bg-clip-text text-transparent italic mt-2">
+              for Vacation Rentals
+            </span>
           </h1>
-          <p className="mt-7 text-lg text-muted-foreground max-w-xl leading-relaxed">
-            StayPilot turns every property into a beautiful, AI-powered guest experience. One QR code, zero apps to install, instant answers in any language.
+          <p className="mt-7 text-lg md:text-xl text-zinc-400 leading-relaxed max-w-xl">
+            Upgrade your guest experience with QR-powered digital guides, local recommendations, multilingual support, and an AI concierge that answers in seconds — 24/7.
           </p>
-          <div className="mt-8 flex gap-3">
-            <Button size="lg" onClick={() => onAuth('register')} className="rounded-full px-7">
-              Start free <ArrowRight className="ml-2 h-4 w-4" />
+          <div className="mt-10 flex flex-wrap gap-3">
+            <Button size="lg" onClick={() => scrollTo('demo')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200 px-7 h-12">
+              Try Demo <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
-            <Button size="lg" variant="outline" className="rounded-full" onClick={() => onAuth('login')}>
-              Host sign in
+            <Button size="lg" variant="outline" onClick={() => onAuth('register')} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 px-7 h-12">
+              Get Early Access
             </Button>
           </div>
-          <div className="mt-12 grid grid-cols-3 gap-6 text-sm text-muted-foreground max-w-md">
-            <div><div className="font-display font-semibold text-foreground text-3xl">3 min</div>setup</div>
-            <div><div className="font-display font-semibold text-foreground text-3xl">1 QR</div>per property</div>
-            <div><div className="font-display font-semibold text-foreground text-3xl">∞</div>guest happiness</div>
+          <div className="mt-12 flex items-center gap-8 text-sm text-zinc-500">
+            <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-emerald-400" />No app to install</div>
+            <div className="flex items-center gap-2"><Zap className="h-4 w-4 text-amber-400" />3-min setup</div>
+            <div className="flex items-center gap-2"><Globe2 className="h-4 w-4 text-violet-400" />6 languages</div>
           </div>
         </motion.div>
 
-        <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.7 }} className="relative">
-          <div className="grid grid-cols-2 gap-3">
-            {HERO_IMAGES.map((src, i) => (
-              <div key={i} className={`overflow-hidden rounded-3xl luxe-shadow ${i === 0 ? 'col-span-2 aspect-[16/9]' : 'aspect-square'}`}>
-                <img src={src} alt="" className="h-full w-full object-cover hover:scale-105 transition-transform duration-700" />
+        <motion.div initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.9, delay: 0.15 }} className="relative flex items-center justify-center">
+          <div className="absolute inset-0 -m-12 bg-gradient-to-br from-amber-400/20 via-rose-300/10 to-violet-500/20 blur-3xl rounded-full" />
+          <motion.div animate={{ y: [0, -10, 0] }} transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }} className="relative">
+            <div className="phone-frame">
+              <div className="phone-screen">
+                <iframe src={`/g/${DEMO_PROPERTY_ID}`} className="w-full h-full border-0" title="Guest preview" loading="lazy" />
               </div>
-            ))}
-          </div>
-          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="absolute -bottom-6 -left-6 glass rounded-2xl shadow-2xl p-4 w-64 hidden md:block">
-            <div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="h-4 w-4" /> AI concierge</div>
-            <p className="text-xs text-muted-foreground mt-1">"What's the WiFi password and where can I get great pasta tonight?"</p>
+            </div>
+          </motion.div>
+          {/* Floating badges */}
+          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 1 }}
+            className="absolute top-12 -left-2 md:-left-12 glass rounded-2xl px-4 py-3 shadow-2xl flex items-center gap-2">
+            <div className="h-8 w-8 rounded-xl bg-amber-400/20 flex items-center justify-center"><Wifi className="h-4 w-4 text-amber-300" /></div>
+            <div>
+              <div className="text-xs text-zinc-400">WiFi auto-copied</div>
+              <div className="text-sm font-medium">Villa-Guest</div>
+            </div>
+          </motion.div>
+          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 1.2 }}
+            className="absolute bottom-16 -right-2 md:-right-10 glass rounded-2xl px-4 py-3 shadow-2xl max-w-[220px]">
+            <div className="flex items-center gap-2 text-xs text-zinc-400 mb-1"><Sparkles className="h-3 w-3 text-amber-400" />AI concierge</div>
+            <div className="text-sm">"Best pasta tonight near the villa?"</div>
           </motion.div>
         </motion.div>
-      </section>
+      </div>
+    </section>
+  )
+}
 
-      <section className="container py-16 grid md:grid-cols-3 gap-5">
-        {[
-          { icon: Building2, title: 'Multi-property', desc: 'Manage every villa, apartment and home from one elegant dashboard.' },
-          { icon: QrCode, title: 'Dynamic QR', desc: 'A unique QR per property. Edit content anytime — guests always see the latest.' },
-          { icon: Sparkles, title: 'AI concierge', desc: 'GPT-5 trained on your property + recommendations. Available 24/7.' },
-          { icon: Languages, title: 'Multilingual', desc: 'Replies in your guest\'s language automatically.' },
-          { icon: BarChart3, title: 'Analytics', desc: 'Know how many guests scanned, asked questions, copied WiFi.' },
-          { icon: ShieldCheck, title: 'No app needed', desc: 'Pure mobile web. Save to home screen for an app-like feel.' },
-        ].map((f, i) => (
-          <motion.div key={i} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} viewport={{ once: true }}>
-            <Card className="border-border/60 soft-shadow hover:luxe-shadow transition-shadow h-full">
-              <CardHeader>
-                <div className="h-9 w-9 rounded-xl bg-secondary flex items-center justify-center mb-2"><f.icon className="h-4 w-4" /></div>
-                <CardTitle className="text-base">{f.title}</CardTitle>
-                <CardDescription>{f.desc}</CardDescription>
-              </CardHeader>
-            </Card>
+function SectionLabel({ children }) {
+  return <div className="text-xs font-semibold uppercase tracking-widest text-amber-400/80 mb-3">{children}</div>
+}
+
+function Features() {
+  const features = [
+    { icon: QrCode, title: 'QR Guest Guide', desc: 'One QR code per property. Guests scan and instantly get a beautiful mobile experience — no app to install.', color: 'from-amber-400 to-rose-400' },
+    { icon: Sparkles, title: 'AI Concierge', desc: 'GPT-powered assistant trained on your property + local recommendations. Replies 24/7 in any language.', color: 'from-violet-400 to-fuchsia-400' },
+    { icon: Compass, title: 'Local Recommendations', desc: 'Add hand-picked restaurants, beaches, hidden gems. Or let AI pull verified spots from Google Maps.', color: 'from-emerald-400 to-teal-400' },
+    { icon: Languages, title: 'Multilingual Support', desc: 'Guests browse in English, Hrvatski, Deutsch, Italiano, Français, Español. AI replies in their language.', color: 'from-blue-400 to-cyan-400' },
+    { icon: Building2, title: 'Host Dashboard', desc: 'Manage every villa, apartment and home from one elegant cockpit. Live mobile preview as you type.', color: 'from-orange-400 to-amber-400' },
+    { icon: BarChart3, title: 'Analytics', desc: 'See QR scans, AI questions, WiFi copies. Know what your guests really want — and improve their stay.', color: 'from-pink-400 to-rose-400' },
+  ]
+  return (
+    <section id="features" className="container py-24 md:py-32 scroll-mt-20">
+      <div className="max-w-3xl">
+        <SectionLabel>Features</SectionLabel>
+        <h2 className="font-display text-4xl md:text-6xl tracking-tight">Everything your guests need.<span className="text-zinc-500"> Nothing they don't.</span></h2>
+        <p className="mt-5 text-zinc-400 text-lg max-w-xl">A premium replacement for that dusty paper guidebook on the kitchen counter.</p>
+      </div>
+      <div className="mt-14 grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {features.map((f, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-50px' }} transition={{ delay: (i % 3) * 0.07, duration: 0.5 }}>
+            <div className="group relative rounded-3xl border border-white/10 bg-white/[0.02] p-7 h-full hover:border-white/20 hover:bg-white/[0.04] transition-all">
+              <div className={`absolute inset-0 -z-10 rounded-3xl bg-gradient-to-br ${f.color} opacity-0 group-hover:opacity-10 transition-opacity blur-xl`} />
+              <div className={`h-11 w-11 rounded-2xl bg-gradient-to-br ${f.color} flex items-center justify-center mb-5 shadow-lg`}>
+                <f.icon className="h-5 w-5 text-zinc-900" />
+              </div>
+              <h3 className="font-display text-xl tracking-tight">{f.title}</h3>
+              <p className="text-sm text-zinc-400 mt-2 leading-relaxed">{f.desc}</p>
+            </div>
           </motion.div>
         ))}
-      </section>
+      </div>
+    </section>
+  )
+}
 
-      <footer className="container py-12 flex items-center justify-between text-sm text-muted-foreground border-t">
-        <Logo />
-        <p>© {new Date().getFullYear()} StayPilot — built with love for hosts.</p>
-      </footer>
-    </div>
+function HowItWorks() {
+  const steps = [
+    { n: '01', icon: Building2, title: 'Host creates property', desc: 'Sign up free. Add WiFi, check-in details, photos, recommendations. Live mobile preview as you type.' },
+    { n: '02', icon: QrCode, title: 'Generate QR code', desc: 'Each property gets a unique, dynamic QR. Print it once and place it inside. Edit content anytime.' },
+    { n: '03', icon: Smartphone, title: 'Guests scan & enjoy', desc: 'No app to install. They open a beautiful PWA, ask the AI concierge, and feel like VIPs.' },
+  ]
+  return (
+    <section id="how" className="container py-24 md:py-32 scroll-mt-20">
+      <div className="max-w-3xl">
+        <SectionLabel>How it works</SectionLabel>
+        <h2 className="font-display text-4xl md:text-6xl tracking-tight">From paper guide to <span className="bg-gradient-to-r from-amber-300 to-rose-200 bg-clip-text text-transparent">premium concierge</span> in three steps.</h2>
+      </div>
+      <div className="mt-16 grid md:grid-cols-3 gap-5 relative">
+        {/* connector line */}
+        <div className="hidden md:block absolute top-12 left-[16%] right-[16%] h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+        {steps.map((s, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.12, duration: 0.6 }}
+            className="relative rounded-3xl border border-white/10 bg-white/[0.02] p-8 hover:bg-white/[0.04] transition">
+            <div className="flex items-center justify-between mb-5">
+              <div className="h-12 w-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center backdrop-blur">
+                <s.icon className="h-5 w-5 text-amber-300" />
+              </div>
+              <div className="font-display text-3xl text-white/15 tracking-tighter">{s.n}</div>
+            </div>
+            <h3 className="font-display text-2xl tracking-tight">{s.title}</h3>
+            <p className="text-sm text-zinc-400 mt-2 leading-relaxed">{s.desc}</p>
+          </motion.div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function LiveDemo() {
+  const demoUrl = typeof window !== 'undefined' ? `${window.location.origin}/g/${DEMO_PROPERTY_ID}` : ''
+  return (
+    <section id="demo" className="container py-24 md:py-32 scroll-mt-20">
+      <div className="rounded-[2.5rem] border border-white/10 bg-gradient-to-br from-zinc-900 via-zinc-900/40 to-zinc-950 p-8 md:p-16 relative overflow-hidden">
+        <div className="absolute -top-20 -right-20 h-80 w-80 rounded-full bg-amber-400/10 blur-3xl" />
+        <div className="grid lg:grid-cols-2 gap-12 items-center relative">
+          <div>
+            <SectionLabel>Live demo</SectionLabel>
+            <h2 className="font-display text-4xl md:text-5xl tracking-tight">Scan the code. <br /><span className="text-zinc-500">See it live.</span></h2>
+            <p className="mt-5 text-zinc-400 leading-relaxed">
+              This is a real guest experience for a real property. Open it on your phone, copy the WiFi, talk to the AI concierge, switch language, ask for restaurants nearby. No login. No install.
+            </p>
+            <div className="mt-8 flex items-center gap-5">
+              <div className="bg-white p-4 rounded-2xl shadow-2xl">
+                {typeof window !== 'undefined' && <QRCode value={demoUrl} size={140} />}
+              </div>
+              <div className="space-y-3">
+                <Button size="lg" onClick={() => window.open(demoUrl, '_blank')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200 w-full">
+                  <ExternalLink className="h-4 w-4 mr-2" />Open demo
+                </Button>
+                <Button size="lg" variant="outline" onClick={() => { navigator.clipboard.writeText(demoUrl); toast.success('Demo link copied') }} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 w-full">
+                  <Copy className="h-4 w-4 mr-2" />Copy link
+                </Button>
+              </div>
+            </div>
+          </div>
+          <div className="relative flex justify-center">
+            <div className="absolute inset-0 -m-8 bg-gradient-to-br from-amber-400/20 to-violet-500/20 blur-3xl rounded-full" />
+            <div className="phone-frame relative">
+              <div className="phone-screen">
+                <iframe src={`/g/${DEMO_PROPERTY_ID}`} className="w-full h-full border-0" title="Live demo" loading="lazy" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Pricing({ onAuth }) {
+  const plans = [
+    { name: 'Free', price: '€0', sub: 'forever', features: ['1 property', 'QR code', 'Basic guest page', 'Up to 10 AI queries/mo'], cta: 'Start free', accent: false },
+    { name: 'Pro', price: '€19', sub: '/month', features: ['Up to 5 properties', 'AI concierge unlimited', 'Local guide + AI suggestions', 'Custom branding', 'Priority support'], cta: 'Go Pro', accent: true, badge: 'Most popular' },
+    { name: 'Premium', price: '€49', sub: '/month', features: ['Unlimited properties', 'White-label PWA', 'Auto-translation cache', 'Advanced analytics', 'Dedicated success manager'], cta: 'Talk to us', accent: false },
+  ]
+  return (
+    <section id="pricing" className="container py-24 md:py-32 scroll-mt-20">
+      <div className="text-center max-w-2xl mx-auto">
+        <SectionLabel>Pricing</SectionLabel>
+        <h2 className="font-display text-4xl md:text-6xl tracking-tight">Simple plans, premium results.</h2>
+        <p className="mt-5 text-zinc-400 text-lg">Start free. Upgrade when you have more properties.</p>
+      </div>
+      <div className="mt-14 grid md:grid-cols-3 gap-5 max-w-5xl mx-auto">
+        {plans.map((p, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08 }}
+            className={`relative rounded-3xl p-8 border transition ${p.accent ? 'border-amber-300/30 bg-gradient-to-b from-amber-300/10 to-transparent shadow-2xl shadow-amber-500/10' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.04]'}`}>
+            {p.badge && (
+              <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-amber-300 to-rose-200 text-zinc-900 text-xs font-semibold px-3 py-1 rounded-full">{p.badge}</div>
+            )}
+            <div className="font-display text-2xl tracking-tight">{p.name}</div>
+            <div className="mt-4 flex items-baseline gap-1">
+              <span className="font-display text-5xl tracking-tight">{p.price}</span>
+              <span className="text-zinc-500 text-sm">{p.sub}</span>
+            </div>
+            <ul className="mt-7 space-y-2.5 text-sm">
+              {p.features.map((f, j) => (
+                <li key={j} className="flex gap-2 text-zinc-300">
+                  <Check className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />{f}
+                </li>
+              ))}
+            </ul>
+            <Button onClick={() => onAuth('register')} className={`mt-8 w-full rounded-full ${p.accent ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-white/10 text-white hover:bg-white/15 border border-white/10'}`}>
+              {p.cta}
+            </Button>
+          </motion.div>
+        ))}
+      </div>
+      <p className="text-center text-xs text-zinc-500 mt-8">All plans include AI concierge, multilingual support, and unlimited guest visits.</p>
+    </section>
+  )
+}
+
+function Testimonials() {
+  const t = [
+    { quote: "Our reviews jumped to 4.9 in two months. Guests love the WiFi tile and the AI knowing the coffee machine.", name: 'Sofia R.', role: 'Villa host · Marbella', initial: 'S' },
+    { quote: "Replaced a 12-page paper binder. Setup took 4 minutes. The QR code looks great printed on linen card.", name: 'Marco D.', role: 'Apartment host · Rome', initial: 'M' },
+    { quote: "Multilingual concierge alone is worth it. Our German guests actually use the local guide now.", name: 'Anna K.', role: 'Holiday home host · Hvar', initial: 'A' },
+  ]
+  return (
+    <section className="container py-24 md:py-32">
+      <div className="max-w-3xl">
+        <SectionLabel>Loved by hosts</SectionLabel>
+        <h2 className="font-display text-4xl md:text-6xl tracking-tight">Better stays, <span className="text-zinc-500">better reviews.</span></h2>
+      </div>
+      <div className="mt-14 grid md:grid-cols-3 gap-5">
+        {t.map((x, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08 }}
+            className="rounded-3xl border border-white/10 bg-white/[0.02] p-7">
+            <div className="flex gap-0.5 mb-4">
+              {[1, 2, 3, 4, 5].map(s => <Star key={s} className="h-4 w-4 fill-amber-400 text-amber-400" />)}
+            </div>
+            <p className="text-zinc-200 leading-relaxed">"{x.quote}"</p>
+            <div className="mt-6 flex items-center gap-3">
+              <div className="h-10 w-10 rounded-full bg-gradient-to-br from-amber-300 to-rose-200 flex items-center justify-center text-zinc-900 font-semibold">{x.initial}</div>
+              <div>
+                <div className="text-sm font-medium">{x.name}</div>
+                <div className="text-xs text-zinc-500">{x.role}</div>
+              </div>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function FAQ() {
+  const items = [
+    { q: 'Do guests need to install an app?', a: 'No. They scan the QR code with the camera and instantly open a beautiful mobile web app. They can optionally save it to home screen for an app-like feel.' },
+    { q: 'Which languages does the AI concierge support?', a: 'The guest UI is available in English, Hrvatski, Deutsch, Italiano, Français and Español. The AI replies in your guest\'s selected language automatically.' },
+    { q: 'Can I edit my property content after printing the QR?', a: 'Yes. The QR is dynamic — it always points to the latest version of your guest page. Update WiFi, check-in, recommendations anytime; guests always see fresh info.' },
+    { q: 'How accurate are the local recommendations?', a: 'We pull from Google Maps for verified businesses with real ratings, photos and addresses — no AI hallucinations. You can also add your own picks manually.' },
+    { q: 'Is my guest data private?', a: 'Yes. Guests don\'t need to log in or share personal info. We only track anonymous events (scans, AI questions) so you can improve their experience.' },
+    { q: 'How long does setup take?', a: 'About 3 minutes per property. Add a name, photos, WiFi, check-in, and a few recommendations. The AI fills in the rest using your property location.' },
+  ]
+  return (
+    <section id="faq" className="container py-24 md:py-32 scroll-mt-20">
+      <div className="max-w-3xl mx-auto text-center">
+        <SectionLabel>FAQ</SectionLabel>
+        <h2 className="font-display text-4xl md:text-6xl tracking-tight">Questions, answered.</h2>
+      </div>
+      <div className="mt-12 max-w-2xl mx-auto">
+        <Accordion type="single" collapsible className="rounded-3xl border border-white/10 bg-white/[0.02] divide-y divide-white/5">
+          {items.map((it, i) => (
+            <AccordionItem key={i} value={`f${i}`} className="border-0 px-6">
+              <AccordionTrigger className="text-left hover:no-underline py-5 text-base">{it.q}</AccordionTrigger>
+              <AccordionContent className="text-zinc-400 pb-5 leading-relaxed">{it.a}</AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      </div>
+    </section>
+  )
+}
+
+function CTAFooter({ onAuth }) {
+  return (
+    <section className="container py-24 md:py-32">
+      <div className="rounded-[2.5rem] border border-white/10 bg-gradient-to-br from-amber-300/10 via-zinc-900 to-violet-500/10 p-12 md:p-20 text-center relative overflow-hidden">
+        <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-amber-500/10 to-transparent" />
+        <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
+          <Sparkles className="h-8 w-8 text-amber-300 mx-auto mb-5" />
+          <h2 className="font-display text-4xl md:text-7xl tracking-tight max-w-3xl mx-auto leading-[0.95]">
+            Start Free Today.
+          </h2>
+          <p className="mt-6 text-lg text-zinc-400 max-w-xl mx-auto">
+            Join hosts who replaced their paper guidebook with a premium AI concierge. No credit card required.
+          </p>
+          <div className="mt-10 flex flex-wrap justify-center gap-3">
+            <Button size="lg" onClick={() => onAuth('register')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200 px-8 h-12">
+              Sign up free <ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+            <Button size="lg" variant="outline" onClick={() => onAuth('login')} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 px-8 h-12">
+              Sign in
+            </Button>
+          </div>
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+function LandingFooter() {
+  return (
+    <footer className="border-t border-white/5 mt-12">
+      <div className="container py-10 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Logo />
+          <span className="text-zinc-500 text-sm">© {new Date().getFullYear()} StayPilot</span>
+        </div>
+        <div className="flex items-center gap-6 text-sm text-zinc-500">
+          <a href="mailto:hello@staypilot.app" className="hover:text-zinc-300 transition">Contact</a>
+          <span>Built with love for hosts worldwide.</span>
+        </div>
+      </div>
+    </footer>
   )
 }
 
