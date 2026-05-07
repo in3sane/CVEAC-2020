@@ -1,0 +1,318 @@
+import { NextResponse } from 'next/server';
+import { getDb } from '@/lib/db';
+import { signToken, hashPassword, comparePassword, getAuthUser } from '@/lib/auth';
+import { v4 as uuidv4 } from 'uuid';
+import { spawn } from 'child_process';
+
+function json(data, init = {}) {
+  return NextResponse.json(data, init);
+}
+
+function err(message, status = 400) {
+  return NextResponse.json({ error: message }, { status });
+}
+
+function slugify(s) {
+  return (s || '').toString().toLowerCase().trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50) || 'property';
+}
+
+async function callPythonConcierge(payload) {
+  return new Promise((resolve) => {
+    const pythonBin = process.env.PYTHON_BIN || '/root/.venv/bin/python3';
+    const py = spawn(pythonBin, ['/app/scripts/ai_concierge.py']);
+    let out = '';
+    let errOut = '';
+    py.stdout.on('data', d => out += d.toString());
+    py.stderr.on('data', d => errOut += d.toString());
+    py.on('close', () => {
+      try {
+        const last = out.trim().split('\n').pop();
+        const parsed = JSON.parse(last);
+        resolve(parsed);
+      } catch (e) {
+        resolve({ error: 'Failed to parse AI response: ' + (errOut || out) });
+      }
+    });
+    py.stdin.write(JSON.stringify(payload));
+    py.stdin.end();
+  });
+}
+
+function defaultRecommendations() {
+  return {
+    restaurants: [], beaches: [], bars: [], attractions: [],
+    activities: [], shops: [], nightlife: [], hiddenGems: [],
+  };
+}
+
+export async function GET(request, { params }) {
+  const path = (params?.path || []).join('/');
+  const db = await getDb();
+
+  try {
+    if (path === '' || path === 'health') {
+      return json({ ok: true, service: 'StayPilot API' });
+    }
+
+    if (path === 'auth/me') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const user = await db.collection('users').findOne({ id: u.id }, { projection: { password: 0 } });
+      return json({ user });
+    }
+
+    if (path === 'properties') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const items = await db.collection('properties').find({ hostId: u.id }).sort({ createdAt: -1 }).toArray();
+      items.forEach(i => delete i._id);
+      return json({ properties: items });
+    }
+
+    const propMatch = path.match(/^properties\/([^/]+)$/);
+    if (propMatch) {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const p = await db.collection('properties').findOne({ id: propMatch[1], hostId: u.id });
+      if (!p) return err('Not found', 404);
+      delete p._id;
+      return json({ property: p });
+    }
+
+    const analyticsMatch = path.match(/^analytics\/([^/]+)$/);
+    if (analyticsMatch) {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const propId = analyticsMatch[1];
+      const p = await db.collection('properties').findOne({ id: propId, hostId: u.id });
+      if (!p) return err('Not found', 404);
+      const events = await db.collection('events').find({ propertyId: propId }).sort({ createdAt: -1 }).limit(500).toArray();
+      const counts = events.reduce((acc, e) => { acc[e.type] = (acc[e.type] || 0) + 1; return acc; }, {});
+      const last7 = {};
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(); d.setDate(d.getDate() - i);
+        const key = d.toISOString().slice(0, 10);
+        last7[key] = 0;
+      }
+      events.forEach(e => {
+        if (e.type !== 'scan') return;
+        const k = new Date(e.createdAt).toISOString().slice(0, 10);
+        if (k in last7) last7[k]++;
+      });
+      return json({ counts, last7Days: last7, totalEvents: events.length });
+    }
+
+    const publicMatch = path.match(/^public\/properties\/([^/]+)$/);
+    if (publicMatch) {
+      const p = await db.collection('properties').findOne({ id: publicMatch[1] });
+      if (!p) return err('Not found', 404);
+      delete p._id;
+      const { hostId, ...safe } = p;
+      return json({ property: safe });
+    }
+
+    return err('Route not found: ' + path, 404);
+  } catch (e) {
+    console.error('GET error', e);
+    return err(e.message || 'Server error', 500);
+  }
+}
+
+export async function POST(request, { params }) {
+  const path = (params?.path || []).join('/');
+  const db = await getDb();
+
+  try {
+    let body = {};
+    try { body = await request.json(); } catch {}
+
+    if (path === 'auth/register') {
+      const { email, password, name } = body;
+      if (!email || !password) return err('Email and password required');
+      const existing = await db.collection('users').findOne({ email: email.toLowerCase() });
+      if (existing) return err('Email already registered', 409);
+      const id = uuidv4();
+      const user = {
+        id,
+        email: email.toLowerCase(),
+        name: name || email.split('@')[0],
+        password: await hashPassword(password),
+        createdAt: new Date().toISOString(),
+        provider: 'password',
+      };
+      await db.collection('users').insertOne(user);
+      const token = signToken({ id, email: user.email });
+      return json({ token, user: { id, email: user.email, name: user.name } });
+    }
+
+    if (path === 'auth/login') {
+      const { email, password } = body;
+      const user = await db.collection('users').findOne({ email: (email || '').toLowerCase() });
+      if (!user) return err('Invalid credentials', 401);
+      const ok = user.password ? await comparePassword(password, user.password) : false;
+      if (!ok) return err('Invalid credentials', 401);
+      const token = signToken({ id: user.id, email: user.email });
+      return json({ token, user: { id: user.id, email: user.email, name: user.name } });
+    }
+
+    if (path === 'auth/google') {
+      // Placeholder for Google OAuth — returns instructions if not configured.
+      return err('Google OAuth not configured yet. Provide GOOGLE_CLIENT_ID.', 501);
+    }
+
+    if (path === 'properties') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const id = uuidv4();
+      const slug = slugify(body.name || 'property') + '-' + id.slice(0, 6);
+      const property = {
+        id,
+        slug,
+        hostId: u.id,
+        name: body.name || 'Untitled property',
+        description: body.description || '',
+        location: body.location || { address: '', city: '', country: '', lat: null, lng: null },
+        photos: body.photos || [],
+        wifi: body.wifi || { ssid: '', password: '' },
+        checkIn: body.checkIn || '',
+        checkOut: body.checkOut || '',
+        houseRules: body.houseRules || '',
+        parking: body.parking || '',
+        appliances: body.appliances || [],
+        emergencyContacts: body.emergencyContacts || [],
+        faq: body.faq || [],
+        recommendations: body.recommendations || defaultRecommendations(),
+        languages: body.languages || ['en'],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await db.collection('properties').insertOne(property);
+      delete property._id;
+      return json({ property });
+    }
+
+    const scanMatch = path.match(/^public\/properties\/([^/]+)\/event$/);
+    if (scanMatch) {
+      const propertyId = scanMatch[1];
+      const p = await db.collection('properties').findOne({ id: propertyId });
+      if (!p) return err('Not found', 404);
+      const ev = {
+        id: uuidv4(),
+        propertyId,
+        type: body.type || 'view',
+        meta: body.meta || {},
+        createdAt: new Date().toISOString(),
+      };
+      await db.collection('events').insertOne(ev);
+      return json({ ok: true });
+    }
+
+    const conciergeMatch = path.match(/^public\/properties\/([^/]+)\/concierge$/);
+    if (conciergeMatch) {
+      const propertyId = conciergeMatch[1];
+      const p = await db.collection('properties').findOne({ id: propertyId });
+      if (!p) return err('Not found', 404);
+      const sessionId = body.sessionId || uuidv4();
+      const userMessage = body.message || '';
+      if (!userMessage.trim()) return err('Empty message');
+
+      // Retrieve recent history
+      const history = await db.collection('chats')
+        .find({ sessionId, propertyId })
+        .sort({ createdAt: 1 }).limit(20).toArray();
+
+      // Build a rich system prompt from property data
+      const recs = p.recommendations || {};
+      const recsText = Object.entries(recs).map(([cat, items]) => {
+        if (!items || !items.length) return '';
+        return `\n${cat}:\n` + items.map(r => `- ${r.name}${r.description ? ': ' + r.description : ''}${r.address ? ' (' + r.address + ')' : ''}`).join('\n');
+      }).filter(Boolean).join('\n');
+
+      const systemMessage = `You are the friendly AI concierge for "${p.name}", a vacation rental.\n\nUse the host's information below to answer guest questions warmly, briefly, and accurately. If asked about restaurants, beaches, attractions, etc., prefer the host's recommendations. If you don't know something specific, say so honestly and suggest contacting the host.\n\nProperty description: ${p.description || 'N/A'}\nLocation: ${[p.location?.address, p.location?.city, p.location?.country].filter(Boolean).join(', ') || 'N/A'}\nWifi network: ${p.wifi?.ssid || 'N/A'} (password: ${p.wifi?.password || 'N/A'})\nCheck-in: ${p.checkIn || 'N/A'}\nCheck-out: ${p.checkOut || 'N/A'}\nHouse rules: ${p.houseRules || 'N/A'}\nParking: ${p.parking || 'N/A'}\nAppliances: ${(p.appliances || []).map(a => a.title + ': ' + a.instructions).join(' | ') || 'N/A'}\nEmergency contacts: ${(p.emergencyContacts || []).map(c => c.name + ' ' + c.phone).join(', ') || 'N/A'}\nFAQ: ${(p.faq || []).map(f => 'Q: ' + f.q + ' A: ' + f.a).join(' | ') || 'N/A'}\n\nHost's local recommendations:${recsText || '\n(none provided)'}\n\nKeep replies concise (2-5 sentences). Use a warm tone. If the guest writes in another language, reply in that language.`;
+
+      const payload = {
+        session_id: sessionId,
+        system_message: systemMessage,
+        history: history.map(h => ({ role: h.role, content: h.content })),
+        user_message: userMessage,
+        model: 'gpt-5',
+      };
+
+      // Save user message
+      await db.collection('chats').insertOne({
+        id: uuidv4(), sessionId, propertyId, role: 'user', content: userMessage, createdAt: new Date().toISOString(),
+      });
+
+      const result = await callPythonConcierge(payload);
+      const answer = result.response || ('Sorry, the concierge is taking a break. ' + (result.error || ''));
+
+      await db.collection('chats').insertOne({
+        id: uuidv4(), sessionId, propertyId, role: 'assistant', content: answer, createdAt: new Date().toISOString(),
+      });
+
+      // log analytics event
+      await db.collection('events').insertOne({
+        id: uuidv4(), propertyId, type: 'concierge_query', meta: { question: userMessage.slice(0, 120) }, createdAt: new Date().toISOString(),
+      });
+
+      return json({ sessionId, answer });
+    }
+
+    return err('Route not found: ' + path, 404);
+  } catch (e) {
+    console.error('POST error', e);
+    return err(e.message || 'Server error', 500);
+  }
+}
+
+export async function PUT(request, { params }) {
+  const path = (params?.path || []).join('/');
+  const db = await getDb();
+
+  try {
+    const body = await request.json();
+    const u = getAuthUser(request);
+    if (!u) return err('Unauthorized', 401);
+
+    const propMatch = path.match(/^properties\/([^/]+)$/);
+    if (propMatch) {
+      const id = propMatch[1];
+      const existing = await db.collection('properties').findOne({ id, hostId: u.id });
+      if (!existing) return err('Not found', 404);
+      const allowed = ['name', 'description', 'location', 'photos', 'wifi', 'checkIn', 'checkOut', 'houseRules', 'parking', 'appliances', 'emergencyContacts', 'faq', 'recommendations', 'languages'];
+      const updates = { updatedAt: new Date().toISOString() };
+      for (const k of allowed) if (k in body) updates[k] = body[k];
+      await db.collection('properties').updateOne({ id }, { $set: updates });
+      const updated = await db.collection('properties').findOne({ id });
+      delete updated._id;
+      return json({ property: updated });
+    }
+
+    return err('Route not found', 404);
+  } catch (e) {
+    console.error('PUT error', e);
+    return err(e.message || 'Server error', 500);
+  }
+}
+
+export async function DELETE(request, { params }) {
+  const path = (params?.path || []).join('/');
+  const db = await getDb();
+  try {
+    const u = getAuthUser(request);
+    if (!u) return err('Unauthorized', 401);
+    const propMatch = path.match(/^properties\/([^/]+)$/);
+    if (propMatch) {
+      const id = propMatch[1];
+      const r = await db.collection('properties').deleteOne({ id, hostId: u.id });
+      if (!r.deletedCount) return err('Not found', 404);
+      return json({ ok: true });
+    }
+    return err('Route not found', 404);
+  } catch (e) {
+    return err(e.message || 'Server error', 500);
+  }
+}
