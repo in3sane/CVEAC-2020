@@ -23,6 +23,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
 import api from '@/lib/api'
+import ImageUpload from '@/components/ImageUpload'
 
 const HERO_IMAGES = [
   'https://images.pexels.com/photos/31817160/pexels-photo-31817160.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940',
@@ -805,7 +806,7 @@ function RecsTab({ token, propertyId, property, update }) {
           ) : (
             <div className="grid md:grid-cols-2 gap-4">
               {items.map((it, i) => (
-                <RecCardEditor key={i} item={it} onChange={(patch) => updateItems(items.map((x, idx) => idx === i ? { ...x, ...patch } : x))} onRemove={() => updateItems(items.filter((_, idx) => idx !== i))} />
+                <RecCardEditor key={i} item={it} token={token} onChange={(patch) => updateItems(items.map((x, idx) => idx === i ? { ...x, ...patch } : x))} onRemove={() => updateItems(items.filter((_, idx) => idx !== i))} />
               ))}
             </div>
           )}
@@ -817,6 +818,7 @@ function RecsTab({ token, propertyId, property, update }) {
         onClose={() => setAiOpen(false)}
         token={token}
         propertyId={propertyId}
+        property={property}
         category={aiCat}
         existing={(recs[aiCat] || []).map(r => r.name)}
         onAdd={(picks) => {
@@ -830,27 +832,27 @@ function RecsTab({ token, propertyId, property, update }) {
   )
 }
 
-function RecCardEditor({ item, onChange, onRemove }) {
+function RecCardEditor({ item, onChange, onRemove, token }) {
   const [open, setOpen] = useState(!item.name)
   const rating = parseFloat(item.rating || 4.5)
   return (
     <motion.div layout className="rounded-2xl border bg-card overflow-hidden hover:luxe-shadow transition-shadow">
-      {item.image ? (
-        <div className="aspect-[16/9] bg-muted relative">
-          <img src={item.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
-          <button onClick={onRemove} className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/40 backdrop-blur text-white flex items-center justify-center hover:bg-black/60"><Trash2 className="h-4 w-4" /></button>
-          {item.rating && (
-            <div className="absolute bottom-2 left-2 flex items-center gap-1 bg-black/50 backdrop-blur text-white text-xs px-2 py-1 rounded-full">
-              <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{rating.toFixed(1)}
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="aspect-[16/9] bg-gradient-to-br from-zinc-100 to-zinc-200 dark:from-zinc-800 dark:to-zinc-900 flex items-center justify-center relative">
-          <ImageIcon className="h-8 w-8 text-muted-foreground" />
-          <button onClick={onRemove} className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/40 backdrop-blur text-white flex items-center justify-center"><Trash2 className="h-4 w-4" /></button>
-        </div>
-      )}
+      <div className="relative">
+        <ImageUpload
+          value={item.image}
+          onChange={(url) => onChange({ image: url })}
+          token={token}
+          prefix="rec"
+          aspectRatio="16/9"
+          label="Add photo"
+          compact
+        />
+        {item.image && rating > 0 && (
+          <div className="absolute bottom-2 left-2 flex items-center gap-1 bg-black/55 backdrop-blur text-white text-xs px-2 py-1 rounded-full pointer-events-none">
+            <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{rating.toFixed(1)}
+          </div>
+        )}
+      </div>
       <div className="p-4 space-y-2">
         {open ? (
           <div className="space-y-2">
@@ -863,15 +865,17 @@ function RecCardEditor({ item, onChange, onRemove }) {
                 <Input type="number" step="0.1" min="0" max="5" value={item.rating ?? ''} onChange={e => onChange({ rating: parseFloat(e.target.value) || 0 })} placeholder="4.5" className="rounded-xl" />
               </div>
             </div>
-            <Input value={item.image || ''} onChange={e => onChange({ image: e.target.value })} placeholder="Image URL (optional)" className="rounded-xl text-xs" />
             <Input value={item.link || ''} onChange={e => onChange({ link: e.target.value })} placeholder="Website link (optional)" className="rounded-xl text-xs" />
-            <Button size="sm" variant="ghost" onClick={() => setOpen(false)} className="rounded-full w-full">Done</Button>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setOpen(false)} className="rounded-full flex-1">Done</Button>
+              <Button size="sm" variant="ghost" onClick={onRemove} className="rounded-full text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>
+            </div>
           </div>
         ) : (
           <div onClick={() => setOpen(true)} className="cursor-pointer">
             <div className="flex items-start justify-between gap-2">
               <div className="font-semibold">{item.name || 'Untitled'}</div>
-              {!item.image && item.rating && (
+              {!item.image && rating > 0 && (
                 <div className="flex items-center gap-1 text-xs">
                   <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{rating.toFixed(1)}
                 </div>
@@ -890,20 +894,41 @@ function RecCardEditor({ item, onChange, onRemove }) {
   )
 }
 
-function AISuggestDialog({ open, onClose, token, propertyId, category, existing, onAdd }) {
+function AISuggestDialog({ open, onClose, token, propertyId, property, category, existing, onAdd }) {
   const [loading, setLoading] = useState(false)
   const [items, setItems] = useState([])
   const [selected, setSelected] = useState(new Set())
+  const [errorMsg, setErrorMsg] = useState('')
 
   useEffect(() => {
-    if (!open) { setItems([]); setSelected(new Set()); return }
+    if (!open) { setItems([]); setSelected(new Set()); setErrorMsg(''); return }
     setLoading(true)
-    api(`properties/${propertyId}/ai-suggest`, { method: 'POST', token, body: { category, count: 6 } })
-      .then(({ suggestions }) => {
+    setErrorMsg('')
+    // Send current (possibly unsaved) location override
+    const locationOverride = {
+      address: property?.location?.address || '',
+      city: property?.location?.city || '',
+      country: property?.location?.country || '',
+    }
+    console.log('[AI Suggest] requesting', { category, location: locationOverride, existing: existing.length })
+    api(`properties/${propertyId}/ai-suggest`, {
+      method: 'POST',
+      token,
+      body: { category, count: 6, location: locationOverride },
+    })
+      .then(({ suggestions, debug }) => {
+        console.log('[AI Suggest] received', suggestions?.length, 'items', debug)
         setItems(suggestions || [])
-        setSelected(new Set(suggestions.map((_, i) => i)))
+        setSelected(new Set((suggestions || []).map((_, i) => i)))
+        if (!suggestions || suggestions.length === 0) {
+          setErrorMsg('AI returned no suggestions for this location. Try a more specific city.')
+        }
       })
-      .catch(e => toast.error(e.message))
+      .catch(e => {
+        console.error('[AI Suggest] error:', e)
+        setErrorMsg(e.message || 'Could not reach AI service')
+        toast.error(e.message)
+      })
       .finally(() => setLoading(false))
   }, [open])
 
@@ -914,7 +939,14 @@ function AISuggestDialog({ open, onClose, token, propertyId, category, existing,
   }
 
   const apply = () => {
-    const picks = items.filter((_, i) => selected.has(i))
+    const picks = items.filter((_, i) => selected.has(i)).map(it => ({
+      name: it.name,
+      description: it.description,
+      address: it.address,
+      rating: it.rating,
+      link: it.websiteUrl || '',
+      image: it.imageUrl || '',
+    }))
     onAdd(picks)
   }
 
@@ -928,21 +960,31 @@ function AISuggestDialog({ open, onClose, token, propertyId, category, existing,
         <div className="space-y-3 mt-2">
           {loading ? (
             <div className="py-12 text-center text-muted-foreground">
-              <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />Thinking up the best spots…
+              <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />Thinking up the best spots near {[property?.location?.city, property?.location?.country].filter(Boolean).join(', ') || 'your property'}…
+              <div className="text-xs mt-2">This can take 20-40 seconds with GPT-5.</div>
             </div>
           ) : items.length === 0 ? (
-            <div className="py-8 text-center text-muted-foreground">No suggestions returned. Try saving with a more specific city.</div>
+            <div className="py-8 text-center">
+              <div className="h-12 w-12 mx-auto rounded-2xl bg-muted flex items-center justify-center mb-3">
+                <Sparkles className="h-5 w-5 text-muted-foreground" />
+              </div>
+              <p className="text-sm text-muted-foreground max-w-sm mx-auto">{errorMsg || 'No suggestions returned.'}</p>
+              <p className="text-xs text-muted-foreground mt-2">Make sure you've entered the city and country in the Overview tab.</p>
+            </div>
           ) : (
             items.map((it, i) => (
               <button key={i} onClick={() => toggle(i)} className={`w-full text-left p-4 rounded-2xl border-2 transition ${selected.has(i) ? 'border-primary bg-primary/5' : 'border-border bg-card hover:border-foreground/20'}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <div className="font-semibold">{it.name}</div>
-                      {it.rating && (
+                      {it.rating > 0 && (
                         <div className="flex items-center gap-0.5 text-xs">
                           <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{Number(it.rating).toFixed(1)}
                         </div>
+                      )}
+                      {it.websiteUrl && (
+                        <a href={it.websiteUrl} target="_blank" rel="noopener" onClick={e => e.stopPropagation()} className="text-xs text-muted-foreground hover:underline flex items-center gap-0.5"><ExternalLink className="h-3 w-3" />site</a>
                       )}
                     </div>
                     {it.description && <p className="text-sm text-muted-foreground mt-1">{it.description}</p>}

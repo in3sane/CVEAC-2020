@@ -284,7 +284,45 @@ agent_communication:
         after firing some events.
     - agent: "main"
       message: |
-        DASHBOARD UX/UI v2 OVERHAUL complete. Premium redesign with:
+        ROUND 3 — UPLOAD + i18n + AI suggest fix.
+        
+        AI SUGGEST FIX: Root cause was AI suggest API only read property location FROM DB,
+        so unsaved location edits caused empty location → 400 error → empty list.
+        Fixed by accepting `location` override in request body. Frontend now sends
+        current (possibly unsaved) property.location with AI suggest call.
+        Schema extended with websiteUrl + imageUrl. Python script gets robust JSON
+        extraction (markdown code blocks, greedy bracket match). Backend logs
+        location/category/duration/count for debugging. AI replies ALSO get language
+        hint via new POST body field {lang: 'hr'|'de'|...}.
+        Verified: For "Šumski raj, Desmerice 61, Ogulin, Croatia" + attractions →
+        returns 6 authentic local attractions (Frankopan Castle, Ivanina kuća bajke,
+        Klek, Đulin ponor, Sabljaci, Tržan Modruš).
+        
+        MULTILINGUAL: 6 languages (en, hr, de, it, fr, es) for guest UI.
+        - /app/lib/i18n.js with full translations of all guest-facing strings + weather words
+        - Language switcher (flag + code) in hero of guest page (top right)
+        - Persisted in localStorage (sp-lang); auto-detects from navigator.language
+        - AI concierge replies in selected language (system prompt augmented server-side)
+        - Verified screenshot: HR labels "DOBRODOŠLI U", "Prijava", "Lokalni vodič",
+          "Djelomično oblačno" all rendering.
+        
+        IMAGE UPLOAD (Supabase Storage):
+        - New /api/upload endpoint (multipart, auth required)
+        - /app/lib/supabase.js with idempotent ensureBucket() and uploadImage()
+        - New <ImageUpload> component (/app/components/ImageUpload.js):
+          * Dashed border drop zone, hover scale, drag-active state
+          * Client-side optimization (Canvas API, max 1600px, 0.85 JPEG quality)
+          * Loading spinner, error state with AlertCircle, success preview
+          * Replace + remove buttons on hover overlay
+          * Mobile-friendly (also accepts native file picker click)
+          * Validates JPG/PNG/WEBP, max 5MB
+        - Replaced "Image URL" input in RecCardEditor with new component
+        - Graceful fallback: if Supabase keys missing, returns 503 → component
+          falls back to base64 (still works, just stored in DB)
+        - Required env vars: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+          SUPABASE_SERVICE_ROLE_KEY (default bucket: staypilot-images, public).
+        Pending: user is creating Supabase project; will paste keys → I add to .env
+        and bucket auto-creates on first upload.
         - Removed manual lat/lng (auto-geocoded via Nominatim on Save or via 'Detect' button)
         - Hero image preview at top of editor (with property title in Playfair Display)
         - Live mobile phone-frame preview (iframe of /g/[id] in iPhone-style chassis), refreshable

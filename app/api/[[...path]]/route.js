@@ -3,6 +3,7 @@ import { getDb } from '@/lib/db';
 import { signToken, hashPassword, comparePassword, getAuthUser } from '@/lib/auth';
 import { v4 as uuidv4 } from 'uuid';
 import { spawn } from 'child_process';
+import { uploadImage, isSupabaseConfigured } from '@/lib/supabase';
 
 function json(data, init = {}) {
   return NextResponse.json(data, init);
@@ -158,6 +159,25 @@ export async function POST(request, { params }) {
   const db = await getDb();
 
   try {
+    // Image upload endpoint — multipart form data, NOT JSON
+    if (path === 'upload') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      if (!isSupabaseConfigured()) {
+        return json({ error: 'supabase_not_configured', message: 'Image upload requires Supabase. Add SUPABASE keys to .env.' }, { status: 503 });
+      }
+      const form = await request.formData();
+      const file = form.get('file');
+      if (!file || typeof file === 'string') return err('No file provided', 400);
+      const valid = ['image/jpeg', 'image/png', 'image/webp'];
+      if (!valid.includes(file.type)) return err('Only JPG, PNG, WEBP allowed', 400);
+      const maxSize = 5 * 1024 * 1024;
+      if (file.size > maxSize) return err('File exceeds 5MB', 400);
+      const result = await uploadImage(file, form.get('prefix') || 'rec');
+      if (result.error) return err(result.error, 500);
+      return json({ publicUrl: result.publicUrl, path: result.path });
+    }
+
     let body = {};
     try { body = await request.json(); } catch {}
 
@@ -234,13 +254,27 @@ export async function POST(request, { params }) {
       const p = await db.collection('properties').findOne({ id: propId, hostId: u.id });
       if (!p) return err('Not found', 404);
       const category = body.category || 'restaurants';
-      const count = Math.min(8, Math.max(1, body.count || 5));
-      const location = [p.location?.address, p.location?.city, p.location?.country].filter(Boolean).join(', ') || p.location?.city || '';
-      if (!location) return err('Add a property city or address first', 400);
+      const count = Math.min(8, Math.max(3, body.count || 6));
+      // Allow location override from frontend (so unsaved edits work)
+      const overrideLoc = body.location || {};
+      const merged = {
+        address: overrideLoc.address || p.location?.address || '',
+        city: overrideLoc.city || p.location?.city || '',
+        country: overrideLoc.country || p.location?.country || '',
+      };
+      const locationStr = [merged.address, merged.city, merged.country].filter(Boolean).join(', ');
+      console.log('[ai-suggest] property:', p.name, 'category:', category, 'location:', locationStr);
+      if (!locationStr) {
+        return err('Please enter at least the city of your property before requesting AI suggestions.', 400);
+      }
       const existing = (p.recommendations?.[category] || []).map(r => r.name).filter(Boolean);
-      const result = await callPython({ mode: 'suggest', category, location, existing, count, model: 'gpt-5' });
-      if (result.error) return err(result.error, 500);
-      return json({ suggestions: result.suggestions || [] });
+      const t0 = Date.now();
+      const result = await callPython({ mode: 'suggest', category, location: locationStr, existing, count, model: 'gpt-5' });
+      console.log('[ai-suggest] took', Date.now() - t0, 'ms, got', (result.suggestions || []).length, 'suggestions');
+      if (result.error && (!result.suggestions || result.suggestions.length === 0)) {
+        return err('AI could not generate suggestions: ' + result.error, 502);
+      }
+      return json({ suggestions: result.suggestions || [], debug: { location: locationStr, category, count: (result.suggestions || []).length } });
     }
 
     const scanMatch = path.match(/^public\/properties\/([^/]+)\/event$/);
@@ -266,7 +300,11 @@ export async function POST(request, { params }) {
       if (!p) return err('Not found', 404);
       const sessionId = body.sessionId || uuidv4();
       const userMessage = body.message || '';
+      const lang = body.lang || 'en';
       if (!userMessage.trim()) return err('Empty message');
+
+      const langNames = { en: 'English', hr: 'Croatian (Hrvatski)', de: 'German (Deutsch)', it: 'Italian (Italiano)', fr: 'French (Français)', es: 'Spanish (Español)' };
+      const langName = langNames[lang] || 'English';
 
       // Retrieve recent history
       const history = await db.collection('chats')
@@ -280,7 +318,7 @@ export async function POST(request, { params }) {
         return `\n${cat}:\n` + items.map(r => `- ${r.name}${r.description ? ': ' + r.description : ''}${r.address ? ' (' + r.address + ')' : ''}`).join('\n');
       }).filter(Boolean).join('\n');
 
-      const systemMessage = `You are the friendly AI concierge for "${p.name}", a vacation rental.\n\nUse the host's information below to answer guest questions warmly, briefly, and accurately. If asked about restaurants, beaches, attractions, etc., prefer the host's recommendations. If you don't know something specific, say so honestly and suggest contacting the host.\n\nProperty description: ${p.description || 'N/A'}\nLocation: ${[p.location?.address, p.location?.city, p.location?.country].filter(Boolean).join(', ') || 'N/A'}\nWifi network: ${p.wifi?.ssid || 'N/A'} (password: ${p.wifi?.password || 'N/A'})\nCheck-in: ${p.checkIn || 'N/A'}\nCheck-out: ${p.checkOut || 'N/A'}\nHouse rules: ${p.houseRules || 'N/A'}\nParking: ${p.parking || 'N/A'}\nAppliances: ${(p.appliances || []).map(a => a.title + ': ' + a.instructions).join(' | ') || 'N/A'}\nEmergency contacts: ${(p.emergencyContacts || []).map(c => c.name + ' ' + c.phone).join(', ') || 'N/A'}\nFAQ: ${(p.faq || []).map(f => 'Q: ' + f.q + ' A: ' + f.a).join(' | ') || 'N/A'}\n\nHost's local recommendations:${recsText || '\n(none provided)'}\n\nKeep replies concise (2-5 sentences). Use a warm tone. If the guest writes in another language, reply in that language.`;
+      const systemMessage = `You are the friendly AI concierge for "${p.name}", a vacation rental.\n\nIMPORTANT: Reply in ${langName} unless the guest writes in a different language (then match theirs).\n\nUse the host's information below to answer guest questions warmly, briefly, and accurately. If asked about restaurants, beaches, attractions, etc., prefer the host's recommendations. If you don't know something specific, say so honestly and suggest contacting the host.\n\nProperty description: ${p.description || 'N/A'}\nLocation: ${[p.location?.address, p.location?.city, p.location?.country].filter(Boolean).join(', ') || 'N/A'}\nWifi network: ${p.wifi?.ssid || 'N/A'} (password: ${p.wifi?.password || 'N/A'})\nCheck-in: ${p.checkIn || 'N/A'}\nCheck-out: ${p.checkOut || 'N/A'}\nHouse rules: ${p.houseRules || 'N/A'}\nParking: ${p.parking || 'N/A'}\nAppliances: ${(p.appliances || []).map(a => a.title + ': ' + a.instructions).join(' | ') || 'N/A'}\nEmergency contacts: ${(p.emergencyContacts || []).map(c => c.name + ' ' + c.phone).join(', ') || 'N/A'}\nFAQ: ${(p.faq || []).map(f => 'Q: ' + f.q + ' A: ' + f.a).join(' | ') || 'N/A'}\n\nHost's local recommendations:${recsText || '\n(none provided)'}\n\nKeep replies concise (2-5 sentences). Use a warm tone.`;
 
       const payload = {
         session_id: sessionId,

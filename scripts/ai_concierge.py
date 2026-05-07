@@ -4,6 +4,7 @@ Modes (sent in JSON over stdin):
   - chat (default): {session_id, system_message, history[], user_message, model}
   - suggest: {mode:"suggest", category, location, existing[], count, model}
 Outputs JSON: {response: "..."} for chat, {suggestions: [...]} for suggest.
+Logs to stderr for debugging.
 """
 import sys, os, json, asyncio, re
 from dotenv import load_dotenv
@@ -11,6 +12,10 @@ from dotenv import load_dotenv
 load_dotenv('/app/.env')
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
+
+
+def log(*args):
+    print('[ai_concierge]', *args, file=sys.stderr, flush=True)
 
 
 def build_chat_payload(data):
@@ -37,14 +42,24 @@ async def run_chat(api_key, data):
 
 
 def extract_json_array(text):
-    # Try to find a JSON array in the text (LLM may wrap in markdown)
-    m = re.search(r'\[\s*{[\s\S]*?}\s*\]', text)
+    if not text:
+        return None
+    # Strip markdown code blocks
+    m = re.search(r'```(?:json)?\s*(\[[\s\S]*?\])\s*```', text)
     if m:
         try:
-            return json.loads(m.group(0))
-        except Exception:
-            pass
-    # Fallback: try to parse whole text
+            return json.loads(m.group(1))
+        except Exception as e:
+            log('markdown json parse failed:', e)
+    # Greedy match: first [ to last ]
+    s = text.find('[')
+    e = text.rfind(']')
+    if s != -1 and e != -1 and e > s:
+        try:
+            return json.loads(text[s:e+1])
+        except Exception as ex:
+            log('greedy json parse failed:', ex)
+    # Try whole text
     try:
         return json.loads(text)
     except Exception:
@@ -53,51 +68,98 @@ def extract_json_array(text):
 
 async def run_suggest(api_key, data):
     category = data.get('category', 'restaurants')
-    location = data.get('location', '')
+    location = data.get('location', '').strip()
     existing = data.get('existing', [])
-    count = int(data.get('count', 5))
+    count = int(data.get('count', 6))
     model = data.get('model', 'gpt-5')
     session_id = f"suggest-{category}"
 
+    log(f'Suggesting {count} {category} near "{location}"; existing={len(existing)}')
+
+    if not location:
+        print(json.dumps({"suggestions": [], "error": "No location provided"}))
+        return
+
     existing_text = ', '.join(existing[:20]) if existing else 'none'
+
+    category_hints = {
+        'restaurants': 'authentic local restaurants, taverns (konobas), bistros — prefer family-run and locally beloved over tourist traps',
+        'beaches': 'best swimming beaches, lakes, river spots — sandy, pebbled, or hidden coves',
+        'bars': 'characterful bars, wine bars, craft beer pubs, cocktail spots',
+        'attractions': 'top sights, castles, museums, viewpoints, natural landmarks (caves, canyons, lakes), historic sites',
+        'activities': 'outdoor activities, hikes, water sports, bike routes, guided tours, family-friendly experiences',
+        'shops': 'distinctive boutiques, local markets, artisan workshops, food shops with regional specialties',
+        'nightlife': 'late-night bars, clubs, live music venues',
+        'hiddenGems': 'lesser-known places loved by locals — secret viewpoints, off-beat eateries, quiet spots, niche experiences',
+    }
+    hint = category_hints.get(category, category)
+
     system = (
-        "You are a local travel expert. Recommend authentic, well-loved local places. "
-        "Respond ONLY with a valid JSON array, no extra text. Each object has keys: "
-        '"name" (string), "description" (1-2 sentence string), "address" (string, real if possible, else empty), '
-        '"rating" (number 4.0-5.0). No markdown.'
+        f"You are a deeply knowledgeable local travel expert. "
+        f"For the given location, recommend {hint}. "
+        f"Use real, currently-existing places that you know about. If unsure of exact details, infer the most likely real spot and keep address conservative. "
+        f"Output ONLY a valid JSON array (no markdown, no commentary). "
+        f"Each object has keys: "
+        f'"name" (string), '
+        f'"description" (1-2 sentence string explaining why a guest should go), '
+        f'"address" (string with street + city + country, real if possible, else city + country), '
+        f'"rating" (number 4.0-5.0, your best estimate), '
+        f'"websiteUrl" (string — real homepage URL if you know it, else empty string ""), '
+        f'"imageUrl" (string — leave empty string "" for now).'
     )
+
     user = (
-        f"Suggest {count} {category} near {location or 'this area'}. "
-        f"Avoid duplicating these: {existing_text}. "
-        f"Prefer iconic, beloved local spots over tourist traps. "
-        f"Return ONLY a JSON array."
+        f"Location: {location}\n"
+        f"Category: {category}\n"
+        f"Number of suggestions: exactly {count}\n"
+        f"Avoid duplicates of: {existing_text}\n\n"
+        f"Return ONLY the JSON array, nothing else."
     )
+
+    log('System prompt length:', len(system))
+    log('User prompt:', user[:200])
 
     chat = LlmChat(api_key=api_key, session_id=session_id, system_message=system).with_model('openai', model)
     resp = await chat.send_message(UserMessage(text=user))
     text = str(resp)
+    log('Raw AI response (first 500 chars):', text[:500])
+
     parsed = extract_json_array(text) or []
-    # Normalize
+    log(f'Parsed {len(parsed)} suggestions from AI')
+
     normalized = []
     for item in parsed[:count]:
         if not isinstance(item, dict):
             continue
+        try:
+            rating_raw = item.get('rating', 4.5)
+            rating = float(rating_raw) if rating_raw not in (None, '') else 4.5
+        except Exception:
+            rating = 4.5
         normalized.append({
             'name': str(item.get('name', '')).strip(),
             'description': str(item.get('description', '')).strip(),
             'address': str(item.get('address', '')).strip(),
-            'rating': float(item.get('rating', 4.5)) if str(item.get('rating', '4.5')).replace('.', '', 1).isdigit() else 4.5,
+            'rating': rating,
+            'websiteUrl': str(item.get('websiteUrl') or item.get('website') or item.get('url') or '').strip(),
+            'imageUrl': str(item.get('imageUrl') or item.get('image') or '').strip(),
         })
-    print(json.dumps({"suggestions": normalized}))
+    normalized = [n for n in normalized if n['name']]
+    log(f'Returning {len(normalized)} normalized suggestions')
+
+    out = {"suggestions": normalized}
+    if not normalized:
+        out['error'] = 'AI returned no usable suggestions. Raw text starts: ' + text[:120]
+    print(json.dumps(out, ensure_ascii=False))
 
 
 async def run():
     try:
         raw = sys.stdin.read()
         data = json.loads(raw)
-        api_key = os.environ.get('EMERGENT_LLM_KEY')
+        api_key = os.environ.get('EMERGENT_LLM_KEY') or os.environ.get('OPENAI_API_KEY')
         if not api_key:
-            print(json.dumps({"error": "EMERGENT_LLM_KEY not set"}))
+            print(json.dumps({"error": "EMERGENT_LLM_KEY (or OPENAI_API_KEY) not set"}))
             return
         mode = data.get('mode', 'chat')
         if mode == 'suggest':
@@ -105,6 +167,7 @@ async def run():
         else:
             await run_chat(api_key, data)
     except Exception as e:
+        log('Top-level error:', repr(e))
         print(json.dumps({"error": f"{type(e).__name__}: {str(e)}"}))
 
 
