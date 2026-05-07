@@ -5,6 +5,19 @@ import { v4 as uuidv4 } from 'uuid';
 import { spawn } from 'child_process';
 import { uploadImage, isSupabaseConfigured } from '@/lib/supabase';
 import { searchPlaces, mapPlaceToRec, isPlacesConfigured } from '@/lib/places';
+import { getLimits } from '@/lib/plans';
+
+// Helpers to fetch user + their plan limits
+async function getUserAndLimits(db, userId) {
+  const user = await db.collection('users').findOne({ id: userId });
+  if (!user) return null;
+  const plan = user.plan || 'FREE';
+  return { user, plan, limits: getLimits(plan), isAdmin: !!user.is_admin };
+}
+
+function planErr(message, requiredPlan = 'PRO') {
+  return NextResponse.json({ error: message, code: 'plan_required', requiredPlan }, { status: 402 });
+}
 
 function json(data, init = {}) {
   return NextResponse.json(data, init);
@@ -156,6 +169,11 @@ export async function GET(request, { params }) {
     if (analyticsMatch) {
       const u = getAuthUser(request);
       if (!u) return err('Unauthorized', 401);
+      const ctx = await getUserAndLimits(db, u.id);
+      if (!ctx) return err('Unauthorized', 401);
+      if (!ctx.limits.analytics) {
+        return planErr('Analytics are a Pro feature. Upgrade to see scans, AI questions, and trends.', 'PRO');
+      }
       const propId = analyticsMatch[1];
       const p = await db.collection('properties').findOne({ id: propId, hostId: u.id });
       if (!p) return err('Not found', 404);
@@ -185,6 +203,14 @@ export async function GET(request, { params }) {
       if (!p) return err('Not found', 404);
       delete p._id;
       const { hostId, ...safe } = p;
+      // Inject host plan capabilities so the guest UI knows what to enable
+      const host = await db.collection('users').findOne({ id: hostId });
+      const hostLimits = getLimits(host?.plan || 'FREE');
+      safe.hostPlan = host?.plan || 'FREE';
+      safe.capabilities = {
+        aiConcierge: hostLimits.aiConcierge,
+        multilingual: hostLimits.multilingual,
+      };
       return json({ property: safe });
     }
 
@@ -204,6 +230,12 @@ export async function POST(request, { params }) {
     if (path === 'upload') {
       const u = getAuthUser(request);
       if (!u) return err('Unauthorized', 401);
+      const ctx = await getUserAndLimits(db, u.id);
+      if (!ctx) return err('Unauthorized', 401);
+      // FREE plan still uses base64 fallback (frontend handles 503 → base64)
+      if (!ctx.limits.supabaseUpload) {
+        return json({ error: 'plan_required', message: 'CDN upload requires Pro. Falling back to inline storage.' }, { status: 503 });
+      }
       if (!isSupabaseConfigured()) {
         return json({ error: 'supabase_not_configured', message: 'Image upload requires Supabase. Add SUPABASE keys to .env.' }, { status: 503 });
       }
@@ -265,6 +297,12 @@ export async function POST(request, { params }) {
     if (path === 'properties') {
       const u = getAuthUser(request);
       if (!u) return err('Unauthorized', 401);
+      const ctx = await getUserAndLimits(db, u.id);
+      if (!ctx) return err('Unauthorized', 401);
+      const existingCount = await db.collection('properties').countDocuments({ hostId: u.id });
+      if (existingCount >= ctx.limits.maxProperties) {
+        return planErr(`Your ${ctx.plan} plan allows up to ${ctx.limits.maxProperties} ${ctx.limits.maxProperties === 1 ? 'property' : 'properties'}. Upgrade to Pro for unlimited.`, 'PRO');
+      }
       const id = uuidv4();
       const slug = slugify(body.name || 'property') + '-' + id.slice(0, 6);
       const property = {
@@ -297,6 +335,11 @@ export async function POST(request, { params }) {
     if (aiSuggestMatch) {
       const u = getAuthUser(request);
       if (!u) return err('Unauthorized', 401);
+      const ctx = await getUserAndLimits(db, u.id);
+      if (!ctx) return err('Unauthorized', 401);
+      if (!ctx.limits.aiSuggest) {
+        return planErr('AI suggestions are a Pro feature. Upgrade to unlock smart recommendations.', 'PRO');
+      }
       const propId = aiSuggestMatch[1];
       const p = await db.collection('properties').findOne({ id: propId, hostId: u.id });
       if (!p) return err('Not found', 404);
@@ -397,9 +440,15 @@ export async function POST(request, { params }) {
       const propertyId = conciergeMatch[1];
       const p = await db.collection('properties').findOne({ id: propertyId });
       if (!p) return err('Not found', 404);
+      // Gate by HOST plan: AI concierge requires Pro+
+      const host = await db.collection('users').findOne({ id: p.hostId });
+      const hostLimits = getLimits(host?.plan || 'FREE');
+      if (!hostLimits.aiConcierge) {
+        return planErr('AI concierge is disabled for this property. Host needs to upgrade to Pro.', 'PRO');
+      }
       const sessionId = body.sessionId || uuidv4();
       const userMessage = body.message || '';
-      const lang = body.lang || 'en';
+      const lang = (hostLimits.multilingual ? body.lang : 'en') || 'en';
       if (!userMessage.trim()) return err('Empty message');
 
       const langNames = { en: 'English', hr: 'Croatian (Hrvatski)', de: 'German (Deutsch)', it: 'Italian (Italiano)', fr: 'French (Français)', es: 'Spanish (Español)' };
@@ -491,9 +540,24 @@ export async function PUT(request, { params }) {
       const id = propMatch[1];
       const existing = await db.collection('properties').findOne({ id, hostId: u.id });
       if (!existing) return err('Not found', 404);
+      const ctx = await getUserAndLimits(db, u.id);
       const allowed = ['name', 'description', 'location', 'photos', 'wifi', 'checkIn', 'checkOut', 'houseRules', 'parking', 'appliances', 'emergencyContacts', 'faq', 'recommendations', 'languages'];
       const updates = { updatedAt: new Date().toISOString() };
       for (const k of allowed) if (k in body) updates[k] = body[k];
+      // Cap photos by plan
+      if (Array.isArray(updates.photos) && ctx) {
+        updates.photos = updates.photos.slice(0, ctx.limits.maxPhotosPerProperty);
+      }
+      // Cap recommendations per category by plan
+      if (updates.recommendations && typeof updates.recommendations === 'object' && ctx) {
+        const cap = ctx.limits.maxRecsPerCategory;
+        const capped = {};
+        for (const cat of Object.keys(updates.recommendations)) {
+          const arr = updates.recommendations[cat];
+          capped[cat] = Array.isArray(arr) ? arr.slice(0, cap) : arr;
+        }
+        updates.recommendations = capped;
+      }
       await db.collection('properties').updateOne({ id }, { $set: updates });
       const updated = await db.collection('properties').findOne({ id });
       delete updated._id;

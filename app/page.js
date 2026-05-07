@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback, createContext, useContext } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
 import QRCode from 'react-qr-code'
@@ -10,7 +10,7 @@ import {
   Languages, BarChart3, Building2, Star, ShieldCheck, Eye, Settings, X, Wand2,
   ChefHat, Waves, Martini, Camera, Bike, ShoppingBag, Music, Gem, MessageCircle,
   Send, Smartphone, ArrowLeft, Loader2, Search, Home, BookOpen, Phone, RefreshCw,
-  Globe2, Zap, Check,
+  Globe2, Zap, Check, Lock, Crown,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -26,6 +26,21 @@ import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
 import api from '@/lib/api'
 import ImageUpload from '@/components/ImageUpload'
+import { getLimits } from '@/lib/plans'
+import PlanBadge from '@/components/PlanBadge'
+import UpgradeModal from '@/components/UpgradeModal'
+
+/* ---------------- Plan context ---------------- */
+const PlanCtx = createContext({
+  user: null,
+  plan: 'FREE',
+  limits: getLimits('FREE'),
+  isAdmin: false,
+  openUpgrade: () => {},
+  handleApiError: () => {},
+})
+
+export const usePlan = () => useContext(PlanCtx)
 
 const HERO_IMAGES = [
   'https://images.pexels.com/photos/31817160/pexels-photo-31817160.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940',
@@ -558,16 +573,53 @@ function Dashboard({ user, token, onLogout }) {
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [editingId, setEditingId] = useState(null)
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const [upgradeMeta, setUpgradeMeta] = useState({ reason: '', requiredPlan: 'PRO' })
+
+  const plan = user?.plan || 'FREE'
+  const limits = useMemo(() => getLimits(plan), [plan])
+  const isAdmin = !!user?.is_admin
+
+  const openUpgrade = useCallback((reason = '', requiredPlan = 'PRO') => {
+    setUpgradeMeta({ reason, requiredPlan })
+    setUpgradeOpen(true)
+  }, [])
+
+  const handleApiError = useCallback((e) => {
+    if (e?.code === 'plan_required' || e?.status === 402) {
+      openUpgrade(e.message || 'Upgrade required', e.requiredPlan || 'PRO')
+    } else {
+      toast.error(e?.message || 'Something went wrong')
+    }
+  }, [openUpgrade])
+
+  const ctxValue = useMemo(
+    () => ({ user, plan, limits, isAdmin, openUpgrade, handleApiError }),
+    [user, plan, limits, isAdmin, openUpgrade, handleApiError]
+  )
 
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
       const { properties } = await api('properties', { token })
       setProperties(properties || [])
-    } catch (e) { toast.error(e.message) }
+    } catch (e) { handleApiError(e) }
     finally { setLoading(false) }
-  }, [token])
+  }, [token, handleApiError])
   useEffect(() => { refresh() }, [refresh])
+
+  const atPropertyLimit = properties.length >= (limits.maxProperties === Infinity ? Number.MAX_SAFE_INTEGER : limits.maxProperties)
+
+  const onNewPropertyClick = () => {
+    if (atPropertyLimit) {
+      openUpgrade(
+        `Your ${plan} plan allows ${limits.maxProperties === 1 ? '1 property' : `${limits.maxProperties} properties`}. Upgrade to Pro for unlimited properties.`,
+        'PRO'
+      )
+      return
+    }
+    setCreating(true)
+  }
 
   const createProperty = async (name) => {
     try {
@@ -576,14 +628,20 @@ function Dashboard({ user, token, onLogout }) {
       setEditingId(property.id)
       setCreating(false)
       toast.success('Property created')
-    } catch (e) { toast.error(e.message) }
+    } catch (e) { handleApiError(e); setCreating(false) }
   }
 
   if (editingId) {
-    return <PropertyEditor token={token} propertyId={editingId} onBack={() => { setEditingId(null); refresh() }} />
+    return (
+      <PlanCtx.Provider value={ctxValue}>
+        <PropertyEditor token={token} propertyId={editingId} onBack={() => { setEditingId(null); refresh() }} />
+        <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} />
+      </PlanCtx.Provider>
+    )
   }
 
   return (
+    <PlanCtx.Provider value={ctxValue}>
     <div className="min-h-screen bg-background">
       <header className="border-b sticky top-0 z-30 glass">
         <div className="container flex items-center justify-between py-3">
@@ -595,11 +653,23 @@ function Dashboard({ user, token, onLogout }) {
                 <ShieldCheck className="h-4 w-4 mr-1.5" />Admin
               </Button>
             )}
+            {plan === 'FREE' && (
+              <Button
+                size="sm"
+                onClick={() => openUpgrade('', 'PRO')}
+                className="rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:opacity-95 text-white border-0 hidden sm:inline-flex"
+              >
+                <Sparkles className="h-3.5 w-3.5 mr-1.5" />Upgrade
+              </Button>
+            )}
             <div className="hidden md:flex items-center gap-2 text-sm pl-2">
               <div className="h-8 w-8 rounded-full bg-gradient-to-br from-zinc-700 to-zinc-900 dark:from-zinc-200 dark:to-zinc-400 flex items-center justify-center text-white dark:text-zinc-900 text-xs font-semibold">
                 {(user?.name || user?.email || '?').charAt(0).toUpperCase()}
               </div>
-              <span className="font-medium">{user?.name || user?.email}</span>
+              <div className="flex flex-col leading-tight">
+                <span className="font-medium">{user?.name || user?.email}</span>
+                <PlanBadge plan={plan} />
+              </div>
             </div>
             <Button variant="ghost" size="sm" onClick={onLogout} className="rounded-full"><LogOut className="h-4 w-4 mr-1.5" />Sign out</Button>
           </div>
@@ -611,10 +681,44 @@ function Dashboard({ user, token, onLogout }) {
           <div>
             <p className="text-sm text-muted-foreground">Welcome back</p>
             <h1 className="font-display text-4xl md:text-5xl tracking-tight mt-1">Hi {user?.name?.split(' ')[0] || 'there'} 👋</h1>
-            <p className="text-muted-foreground mt-2">Your portfolio of digital concierges, all in one place.</p>
+            <p className="text-muted-foreground mt-2">
+              Your portfolio of digital concierges, all in one place.
+              {limits.maxProperties !== Infinity && (
+                <span className="ml-2 text-xs">
+                  · <span className="font-medium">{properties.length}/{limits.maxProperties}</span> properties used
+                </span>
+              )}
+            </p>
           </div>
-          <Button onClick={() => setCreating(true)} size="lg" className="rounded-full"><Plus className="h-4 w-4 mr-2" />New property</Button>
+          <Button onClick={onNewPropertyClick} size="lg" className="rounded-full">
+            {atPropertyLimit ? <Lock className="h-4 w-4 mr-2" /> : <Plus className="h-4 w-4 mr-2" />}
+            New property
+          </Button>
         </motion.div>
+
+        {plan === 'FREE' && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-8 rounded-3xl border border-violet-200/50 dark:border-violet-500/20 bg-gradient-to-br from-violet-50 via-white to-fuchsia-50 dark:from-violet-950/30 dark:via-background dark:to-fuchsia-950/30 p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center gap-4"
+          >
+            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center shrink-0 shadow-md">
+              <Sparkles className="h-5 w-5 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="font-display text-lg font-semibold">You're on the Free plan</div>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                Upgrade to Pro to unlock the AI Concierge, analytics, multilingual guests, AI suggestions and unlimited properties.
+              </p>
+            </div>
+            <Button
+              onClick={() => openUpgrade('', 'PRO')}
+              className="rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:opacity-95 text-white border-0 w-full md:w-auto"
+            >
+              See plans <ArrowRight className="h-4 w-4 ml-1.5" />
+            </Button>
+          </motion.div>
+        )}
 
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -630,7 +734,7 @@ function Dashboard({ user, token, onLogout }) {
               <CardDescription>Create your first property and get a QR code in seconds.</CardDescription>
             </CardHeader>
             <CardContent>
-              <Button onClick={() => setCreating(true)} className="rounded-full"><Plus className="h-4 w-4 mr-2" />Create your first property</Button>
+              <Button onClick={onNewPropertyClick} className="rounded-full"><Plus className="h-4 w-4 mr-2" />Create your first property</Button>
             </CardContent>
           </Card>
         ) : (
@@ -649,7 +753,10 @@ function Dashboard({ user, token, onLogout }) {
           <NewPropertyForm onCreate={createProperty} />
         </DialogContent>
       </Dialog>
+
+      <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} />
     </div>
+    </PlanCtx.Provider>
   )
 }
 
@@ -752,6 +859,7 @@ const SECTIONS = [
 ]
 
 function PropertyEditor({ token, propertyId, onBack }) {
+  const { plan, limits, openUpgrade, handleApiError } = usePlan()
   const [property, setProperty] = useState(null)
   const [section, setSection] = useState('overview')
   const [saving, setSaving] = useState(false)
@@ -766,14 +874,14 @@ function PropertyEditor({ token, propertyId, onBack }) {
   useEffect(() => {
     api(`properties/${propertyId}`, { token })
       .then(({ property }) => setProperty(property))
-      .catch(e => toast.error(e.message))
+      .catch(e => handleApiError(e))
   }, [propertyId])
 
   useEffect(() => {
-    if (section === 'analytics' && propertyId) {
+    if (section === 'analytics' && propertyId && limits.analytics) {
       api(`analytics/${propertyId}`, { token }).then(setAnalytics).catch(() => {})
     }
-  }, [section, propertyId])
+  }, [section, propertyId, limits.analytics])
 
   const update = useCallback((patch) => setProperty(p => ({ ...p, ...patch })), [])
 
@@ -795,7 +903,7 @@ function PropertyEditor({ token, propertyId, onBack }) {
       await api(`properties/${propertyId}`, { method: 'PUT', token, body: toSave })
       toast.success('Saved')
       setPreviewKey(k => k + 1)
-    } catch (e) { toast.error(e.message) }
+    } catch (e) { handleApiError(e) }
     finally { setSaving(false) }
   }
 
@@ -862,10 +970,21 @@ function PropertyEditor({ token, propertyId, onBack }) {
               {SECTIONS.map(s => {
                 const Icon = s.icon
                 const active = section === s.key
+                const isLocked =
+                  (s.key === 'analytics' && !limits.analytics)
+                const onClick = () => {
+                  if (isLocked) {
+                    openUpgrade('Analytics is a Pro feature. Upgrade to see scans, AI questions, and trends.', 'PRO')
+                    return
+                  }
+                  setSection(s.key)
+                }
                 return (
-                  <button key={s.key} onClick={() => setSection(s.key)}
-                    className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
-                    <Icon className="h-4 w-4" />{s.label}
+                  <button key={s.key} onClick={onClick}
+                    className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-accent hover:text-foreground'} ${isLocked ? 'opacity-70' : ''}`}>
+                    <Icon className="h-4 w-4" />
+                    <span className="flex-1 text-left">{s.label}</span>
+                    {isLocked && <Lock className="h-3 w-3" />}
                   </button>
                 )
               })}
@@ -875,12 +994,23 @@ function PropertyEditor({ token, propertyId, onBack }) {
           {/* Main editor */}
           <main className="min-w-0">
             <div className="xl:hidden mb-4 flex gap-2 overflow-x-auto scrollbar-hide -mx-4 px-4">
-              {SECTIONS.map(s => (
-                <button key={s.key} onClick={() => setSection(s.key)}
-                  className={`whitespace-nowrap px-4 py-2 rounded-full text-sm font-medium transition ${section === s.key ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'}`}>
-                  {s.label}
-                </button>
-              ))}
+              {SECTIONS.map(s => {
+                const isLocked = s.key === 'analytics' && !limits.analytics
+                const onClick = () => {
+                  if (isLocked) {
+                    openUpgrade('Analytics is a Pro feature. Upgrade to see scans, AI questions, and trends.', 'PRO')
+                    return
+                  }
+                  setSection(s.key)
+                }
+                return (
+                  <button key={s.key} onClick={onClick}
+                    className={`whitespace-nowrap px-4 py-2 rounded-full text-sm font-medium transition flex items-center gap-1.5 ${section === s.key ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'} ${isLocked ? 'opacity-70' : ''}`}>
+                    {s.label}
+                    {isLocked && <Lock className="h-3 w-3" />}
+                  </button>
+                )
+              })}
             </div>
 
             <AnimatePresence mode="wait">
@@ -891,7 +1021,14 @@ function PropertyEditor({ token, propertyId, onBack }) {
                 {section === 'rules' && <RulesTab property={property} update={update} />}
                 {section === 'recs' && <RecsTab token={token} propertyId={propertyId} property={property} update={update} />}
                 {section === 'faq' && <FAQTab property={property} update={update} />}
-                {section === 'analytics' && <AnalyticsView data={analytics} />}
+                {section === 'analytics' && (limits.analytics
+                  ? <AnalyticsView data={analytics} />
+                  : <LockedFeatureCard
+                      title="Analytics"
+                      description="See QR scans, AI questions, WiFi copies and 7-day trends. Upgrade to Pro to unlock real-time insights."
+                      onUpgrade={() => openUpgrade('Analytics is a Pro feature. Upgrade to see scans, AI questions, and trends.', 'PRO')}
+                    />
+                )}
               </motion.div>
             </AnimatePresence>
           </main>
@@ -923,11 +1060,23 @@ function PropertyEditor({ token, propertyId, onBack }) {
         animate={{ scale: 1 }}
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
-        onClick={() => setAiTestOpen(true)}
-        className="fixed bottom-6 right-6 z-40 h-14 w-14 rounded-full bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900 shadow-2xl flex items-center justify-center group"
+        onClick={() => {
+          if (!limits.aiConcierge) {
+            openUpgrade('AI Concierge is a Pro feature. Upgrade to give your guests 24/7 AI support in 6 languages.', 'PRO')
+            return
+          }
+          setAiTestOpen(true)
+        }}
+        className={`fixed bottom-6 right-6 z-40 h-14 w-14 rounded-full ${limits.aiConcierge ? 'bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900' : 'bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white'} shadow-2xl flex items-center justify-center group`}
       >
-        <Sparkles className="h-5 w-5 group-hover:rotate-12 transition-transform" />
-        <span className="absolute right-full mr-3 whitespace-nowrap bg-foreground text-background text-xs font-medium px-3 py-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">Test AI concierge</span>
+        {limits.aiConcierge ? (
+          <Sparkles className="h-5 w-5 group-hover:rotate-12 transition-transform" />
+        ) : (
+          <Lock className="h-5 w-5" />
+        )}
+        <span className="absolute right-full mr-3 whitespace-nowrap bg-foreground text-background text-xs font-medium px-3 py-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+          {limits.aiConcierge ? 'Test AI concierge' : 'AI Concierge — Upgrade to Pro'}
+        </span>
       </motion.button>
 
       {/* Dialogs */}
@@ -1066,6 +1215,7 @@ function FAQTab({ property, update }) {
 
 /* ---------------- Recommendations Tab ---------------- */
 function RecsTab({ token, propertyId, property, update }) {
+  const { limits, openUpgrade } = usePlan()
   const [activeCat, setActiveCat] = useState('restaurants')
   const [aiOpen, setAiOpen] = useState(false)
   const [aiCat, setAiCat] = useState(null)
@@ -1074,6 +1224,29 @@ function RecsTab({ token, propertyId, property, update }) {
 
   const updateItems = (newItems) => {
     update({ recommendations: { ...recs, [activeCat]: newItems } })
+  }
+
+  const maxRecs = limits.maxRecsPerCategory
+  const atLimit = items.length >= (maxRecs === Infinity ? Number.MAX_SAFE_INTEGER : maxRecs)
+
+  const onAddClick = () => {
+    if (atLimit) {
+      openUpgrade(
+        `Free plan allows ${maxRecs} recommendations per category. Upgrade to Pro for unlimited picks.`,
+        'PRO'
+      )
+      return
+    }
+    updateItems([...(items || []), { name: '', description: '', address: '', rating: 4.5, image: '', link: '' }])
+  }
+
+  const onAiSuggestClick = () => {
+    if (!limits.aiSuggest) {
+      openUpgrade('AI suggestions are a Pro feature. Upgrade to auto-fill recommendations from Google Maps with verified ratings & photos.', 'PRO')
+      return
+    }
+    setAiCat(activeCat)
+    setAiOpen(true)
   }
 
   return (
@@ -1096,22 +1269,39 @@ function RecsTab({ token, propertyId, property, update }) {
 
       <Card className="rounded-3xl border-0 luxe-shadow">
         <CardContent className="p-6 md:p-8">
-          <div className="flex items-center justify-between mb-5">
+          <div className="flex items-center justify-between mb-5 gap-3 flex-wrap">
             <div>
               <h3 className="font-display text-2xl tracking-tight">{REC_CATEGORIES.find(c => c.key === activeCat)?.label}</h3>
-              <p className="text-sm text-muted-foreground mt-1">{REC_CATEGORIES.find(c => c.key === activeCat)?.hint}</p>
+              <p className="text-sm text-muted-foreground mt-1">
+                {REC_CATEGORIES.find(c => c.key === activeCat)?.hint}
+                {maxRecs !== Infinity && (
+                  <span className="ml-2"> · <span className="font-medium">{items.length}/{maxRecs}</span></span>
+                )}
+              </p>
             </div>
             <div className="flex gap-2">
               {AI_SUGGESTIBLE.includes(activeCat) && (
-                <Button size="sm" variant="outline" onClick={() => { setAiCat(activeCat); setAiOpen(true) }} className="rounded-full">
-                  <Wand2 className="h-3.5 w-3.5 mr-1.5" />AI suggest
+                <Button size="sm" variant="outline" onClick={onAiSuggestClick} className={`rounded-full ${!limits.aiSuggest ? 'opacity-80' : ''}`}>
+                  {limits.aiSuggest ? <Wand2 className="h-3.5 w-3.5 mr-1.5" /> : <Lock className="h-3.5 w-3.5 mr-1.5" />}
+                  AI suggest
                 </Button>
               )}
-              <Button size="sm" onClick={() => updateItems([...(items || []), { name: '', description: '', address: '', rating: 4.5, image: '', link: '' }])} className="rounded-full">
-                <Plus className="h-3.5 w-3.5 mr-1.5" />Add
+              <Button size="sm" onClick={onAddClick} className="rounded-full">
+                {atLimit ? <Lock className="h-3.5 w-3.5 mr-1.5" /> : <Plus className="h-3.5 w-3.5 mr-1.5" />}
+                Add
               </Button>
             </div>
           </div>
+
+          {atLimit && maxRecs !== Infinity && (
+            <div className="mb-4 rounded-2xl border border-violet-200/60 dark:border-violet-500/30 bg-violet-50/60 dark:bg-violet-950/20 px-4 py-3 text-sm flex items-center gap-3">
+              <Lock className="h-4 w-4 text-violet-600 dark:text-violet-300 shrink-0" />
+              <div className="flex-1">
+                You've reached the Free plan limit of {maxRecs} recommendations per category.
+              </div>
+              <Button size="sm" variant="outline" onClick={() => openUpgrade('', 'PRO')} className="rounded-full">Upgrade</Button>
+            </div>
+          )}
 
           {items.length === 0 ? (
             <div className="text-center py-12 rounded-2xl bg-muted/40">
@@ -1119,7 +1309,7 @@ function RecsTab({ token, propertyId, property, update }) {
                 <Sparkles className="h-6 w-6 text-muted-foreground" />
               </div>
               <h4 className="font-medium">Empty for now</h4>
-              <p className="text-sm text-muted-foreground mt-1">Add picks manually or let AI generate them.</p>
+              <p className="text-sm text-muted-foreground mt-1">Add picks manually{limits.aiSuggest ? ' or let AI generate them.' : '.'}</p>
             </div>
           ) : (
             <div className="grid md:grid-cols-2 gap-4">
@@ -1141,9 +1331,15 @@ function RecsTab({ token, propertyId, property, update }) {
         existing={(recs[aiCat] || []).map(r => r.name)}
         onAdd={(picks) => {
           const merged = [...(recs[aiCat] || []), ...picks]
-          update({ recommendations: { ...recs, [aiCat]: merged } })
+          // Cap at plan limit when adding
+          const capped = maxRecs === Infinity ? merged : merged.slice(0, maxRecs)
+          update({ recommendations: { ...recs, [aiCat]: capped } })
           setAiOpen(false)
-          toast.success(`Added ${picks.length} ${aiCat}`)
+          if (capped.length < merged.length) {
+            toast.success(`Added ${capped.length - (recs[aiCat] || []).length}; ${merged.length - capped.length} dropped (Free plan limit)`)
+          } else {
+            toast.success(`Added ${picks.length} ${aiCat}`)
+          }
         }}
       />
     </div>
@@ -1337,17 +1533,35 @@ function AISuggestDialog({ open, onClose, token, propertyId, property, category,
 
 /* ---------------- Photos Editor ---------------- */
 function PhotosEditor({ photos, onChange }) {
+  const { limits, openUpgrade } = usePlan()
   const [url, setUrl] = useState('')
   const fileRef = useRef()
 
+  const maxPhotos = limits.maxPhotosPerProperty
+  const atLimit = (photos?.length || 0) >= (maxPhotos === Infinity ? Number.MAX_SAFE_INTEGER : maxPhotos)
+
   const addUrl = () => {
     if (!url.trim()) return
+    if (atLimit) {
+      openUpgrade(
+        `Free plan allows ${maxPhotos} photos per property. Upgrade to Pro for unlimited photos.`,
+        'PRO'
+      )
+      return
+    }
     onChange([...(photos || []), url.trim()])
     setUrl('')
   }
 
   const handleFile = (file) => {
     if (!file) return
+    if (atLimit) {
+      openUpgrade(
+        `Free plan allows ${maxPhotos} photos per property. Upgrade to Pro for unlimited photos.`,
+        'PRO'
+      )
+      return
+    }
     const reader = new FileReader()
     reader.onload = () => {
       const img = new window.Image()
@@ -1380,9 +1594,21 @@ function PhotosEditor({ photos, onChange }) {
   return (
     <Card className="rounded-3xl border-0 luxe-shadow">
       <CardContent className="p-6 md:p-8 space-y-5">
-        <div>
-          <Label className="text-base">Photos</Label>
-          <p className="text-xs text-muted-foreground">First photo becomes the hero image</p>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <Label className="text-base">Photos</Label>
+            <p className="text-xs text-muted-foreground">
+              First photo becomes the hero image
+              {maxPhotos !== Infinity && (
+                <span className="ml-2"> · <span className="font-medium">{(photos || []).length}/{maxPhotos}</span></span>
+              )}
+            </p>
+          </div>
+          {atLimit && maxPhotos !== Infinity && (
+            <Button size="sm" variant="outline" onClick={() => openUpgrade('', 'PRO')} className="rounded-full">
+              <Lock className="h-3.5 w-3.5 mr-1.5" />Upgrade for unlimited
+            </Button>
+          )}
         </div>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {(photos || []).map((src, i) => (
@@ -1396,9 +1622,12 @@ function PhotosEditor({ photos, onChange }) {
               </div>
             </motion.div>
           ))}
-          <button onClick={() => fileRef.current?.click()} className="aspect-square rounded-2xl border-2 border-dashed flex flex-col items-center justify-center text-muted-foreground hover:bg-accent transition">
-            <Plus className="h-6 w-6 mb-1" />
-            <span className="text-xs">Upload photo</span>
+          <button
+            onClick={() => atLimit ? openUpgrade(`Free plan allows ${maxPhotos} photos per property. Upgrade to Pro for unlimited photos.`, 'PRO') : fileRef.current?.click()}
+            className={`aspect-square rounded-2xl border-2 border-dashed flex flex-col items-center justify-center text-muted-foreground hover:bg-accent transition ${atLimit ? 'opacity-70' : ''}`}
+          >
+            {atLimit ? <Lock className="h-6 w-6 mb-1" /> : <Plus className="h-6 w-6 mb-1" />}
+            <span className="text-xs">{atLimit ? 'Upgrade for more' : 'Upload photo'}</span>
           </button>
         </div>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => handleFile(e.target.files?.[0])} />
@@ -1442,6 +1671,30 @@ function ListEditor({ title, items, onChange, fields }) {
             </motion.div>
           ))}
         </AnimatePresence>
+      </CardContent>
+    </Card>
+  )
+}
+
+/* ---------------- Locked feature card (used inside editor for FREE users) ---------------- */
+function LockedFeatureCard({ title, description, onUpgrade, icon: Icon = Lock }) {
+  return (
+    <Card className="rounded-3xl border-0 luxe-shadow overflow-hidden relative">
+      <div className="absolute -top-12 -right-12 h-48 w-48 rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-500 opacity-20 blur-3xl" />
+      <CardContent className="p-10 md:p-14 text-center relative">
+        <div className="h-16 w-16 mx-auto rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center mb-5 shadow-lg">
+          <Icon className="h-7 w-7 text-white" />
+        </div>
+        <Badge className="rounded-full bg-foreground text-background mb-3">Pro feature</Badge>
+        <h3 className="font-display text-3xl font-semibold tracking-tight">{title} is locked</h3>
+        <p className="text-muted-foreground max-w-md mx-auto mt-3">{description}</p>
+        <Button
+          onClick={onUpgrade}
+          size="lg"
+          className="mt-6 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:opacity-95 text-white border-0"
+        >
+          <Sparkles className="h-4 w-4 mr-2" />Upgrade to Pro
+        </Button>
       </CardContent>
     </Card>
   )

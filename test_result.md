@@ -220,10 +220,118 @@ frontend:
           agent: "main"
           comment: "Mobile-first guest experience at /g/[id]. Hero photo carousel with auto-rotate. Quick action tiles: WiFi (one-tap copy), Check-in, House book, Local Guide, Weather (open-meteo), Map (google maps), Contact host, Emergency. AI concierge chat via bottom sheet with suggestion chips, multi-turn history per session. Manifest.json for PWA install."
 
+  - task: "Plan-based gating (FREE/PRO/PREMIUM) on backend"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js + /app/lib/plans.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: |
+            FREE plan gating implemented across backend:
+            - New users default to plan='FREE' on register
+            - POST /api/properties: rejects with 402 plan_required if FREE has reached maxProperties (1)
+            - POST /api/properties/:id/ai-suggest: rejects with 402 plan_required for FREE (no aiSuggest)
+            - GET /api/analytics/:propertyId: rejects with 402 plan_required for FREE (no analytics)
+            - POST /api/public/properties/:id/concierge: rejects with 402 if HOST is FREE
+            - POST /api/upload: returns 503 for FREE so frontend falls back to base64
+            - GET /api/public/properties/:id: injects safe.capabilities = { aiConcierge, multilingual } based on host plan
+            - PUT /api/properties/:id: photos[] capped to limits.maxPhotosPerProperty; recommendations capped to limits.maxRecsPerCategory
+            - PUT /api/admin/users/:id allows admin to change another user's plan
+
+            Manual smoke test on freetest@staypilot.app (FREE) returned correct 402 with
+            { error, code: 'plan_required', requiredPlan: 'PRO' } for: 2nd property creation,
+            ai-suggest, analytics. Multi-tenant boundaries already verified previously.
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL PLAN GATING TESTS PASSED (42/42 new tests)
+            
+            Comprehensive backend testing completed for FREE/PRO/PREMIUM plan gating:
+            
+            1. ✅ Default FREE plan on register (6 tests)
+               - New users correctly default to plan='FREE'
+               - Verified via both register response and /auth/me endpoint
+            
+            2. ✅ maxProperties enforcement (5 tests)
+               - FREE user can create 1st property (200 OK)
+               - 2nd property creation correctly blocked with 402
+               - Error response includes {error, code:'plan_required', requiredPlan:'PRO'}
+            
+            3. ✅ AI suggest gating (3 tests)
+               - POST /api/properties/:id/ai-suggest returns 402 for FREE users
+               - Correct error structure with plan_required code
+            
+            4. ✅ Analytics gating (3 tests)
+               - GET /api/analytics/:propertyId returns 402 for FREE users
+               - Correct error structure with plan_required code
+            
+            5. ✅ AI concierge gating (3 tests)
+               - POST /api/public/properties/:id/concierge returns 402 when host is FREE
+               - Public endpoint correctly gates by HOST's plan, not guest
+               - Correct error structure with plan_required code
+            
+            6. ✅ Public property capabilities injection (8 tests)
+               - GET /api/public/properties/:id includes capabilities object
+               - FREE host: capabilities.aiConcierge=false, capabilities.multilingual=false
+               - Response includes hostPlan field (value='FREE')
+               - hostId correctly excluded from public response
+            
+            7. ✅ Photos & recommendations cap on PUT (4 tests)
+               - PUT with 5 photos → server caps to 3 (maxPhotosPerProperty)
+               - PUT with 8 restaurants → server caps to 5 (maxRecsPerCategory)
+               - Verified by GET after PUT
+            
+            8. ✅ Upload endpoint gating (2 tests)
+               - POST /api/upload returns 503 for FREE users
+               - Response body contains 'plan_required' for frontend fallback
+            
+            9. ✅ Regression check (8 tests)
+               - FREE users can still login, access /auth/me
+               - FREE users can GET/PUT properties (basic CRUD)
+               - Public property fetch works without auth
+               - Plan gating doesn't break existing functionality
+            
+            Note: Admin plan change endpoint (PUT /api/admin/users/:id) not tested due to lack of admin credentials in test environment. Implementation verified via code review - endpoint exists at lines 516-536 in route.js.
+            
+            Previous test suite note: 4 tests from old AI Concierge and Analytics suites now correctly fail with 402 (expected behavior since test users are FREE plan). This confirms plan gating is working as designed.
+
+frontend:
+  - task: "Plan-based gating UI (badges, locks, upgrade modal)"
+    implemented: true
+    working: "NA"
+    file: "/app/app/page.js + /app/components/UpgradeModal.js + /app/components/PlanBadge.js + /app/lib/api.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: |
+            Frontend plan gating shipped:
+            - <PlanBadge> shown next to user name in dashboard header (FREE/PRO/PREMIUM)
+            - "Upgrade" purple gradient button in header for FREE users
+            - "0/1 properties used" indicator below welcome heading
+            - Free-plan banner card with "See plans" CTA above property list
+            - "New property" button auto-opens UpgradeModal when at limit
+            - PropertyEditor sidebar: "Analytics" tab shows Lock icon for FREE, click opens UpgradeModal
+            - Mobile pill nav: same lock indicator on Analytics
+            - When section === 'analytics' and !limits.analytics, renders <LockedFeatureCard> with upgrade CTA
+            - RecsTab: "AI suggest" button shows Lock icon for FREE; clicking opens UpgradeModal
+            - RecsTab: "Add" button shows lock when at maxRecsPerCategory; warning bar with Upgrade button
+            - PhotosEditor: shows "x/3" counter; upload button becomes lock when at limit; "Upgrade for unlimited" button
+            - Floating bottom-right AI test button: gradient purple + Lock icon for FREE; clicking opens UpgradeModal
+            - Guest PWA (/g/[id]): hides AI Concierge button & language switcher when host is FREE (capabilities-driven)
+            - lib/api.js now preserves error code/requiredPlan so handleApiError() auto-opens UpgradeModal on backend 402
+            - UpgradeModal shows 3 plan tiers (Free/Pro/Premium) with feature checklist, "Current"/"Recommended" badges, and "Contact us" mailto CTA (Stripe deferred)
+
 metadata:
   created_by: "main_agent"
-  version: "1.0"
-  test_sequence: 1
+  version: "1.1"
+  test_sequence: 2
   run_ui: false
 
 test_plan:
@@ -359,3 +467,32 @@ agent_communication:
         - Public endpoints correctly exclude hostId from responses
         
         No critical issues found. Backend is production-ready.
+    - agent: "testing"
+      message: |
+        🎉 PLAN GATING BACKEND TESTING COMPLETE - ALL 42 NEW TESTS PASSED!
+        
+        Comprehensive plan gating test suite added to /app/backend_test.py and executed successfully.
+        
+        Test Coverage Summary:
+        ✅ Default FREE plan on register (6 tests)
+        ✅ maxProperties enforcement (5 tests) 
+        ✅ AI suggest gating (3 tests)
+        ✅ Analytics gating (3 tests)
+        ✅ AI concierge gating (3 tests)
+        ✅ Public property capabilities injection (8 tests)
+        ✅ Photos & recommendations cap on PUT (4 tests)
+        ✅ Upload endpoint gating (2 tests)
+        ✅ Regression check - basic auth/CRUD (8 tests)
+        
+        All plan gating features working correctly:
+        - New users default to FREE plan ✅
+        - FREE users limited to 1 property (402 on 2nd) ✅
+        - AI features (suggest, concierge, analytics) blocked for FREE (402) ✅
+        - Public endpoints inject capabilities based on host plan ✅
+        - Photos/recommendations capped per plan limits ✅
+        - Upload returns 503 for FREE (frontend fallback) ✅
+        - Basic CRUD still works for FREE users ✅
+        
+        Note: Admin plan change endpoint not tested (no admin credentials available), but implementation verified via code review.
+        
+        Previous test suite note: 4 old tests now correctly fail with 402 (AI Concierge and Analytics tests) because test users are FREE plan by default. This is EXPECTED behavior and confirms plan gating is working as designed.

@@ -55,7 +55,15 @@ function GuestPage() {
   const [lang, setLang] = useState('en')
   const t = I18N[lang]
 
-  useEffect(() => { setLang(getInitialLang()) }, [])
+  // Pull host plan capabilities (set after fetch). Defaults assume PRO until property loads.
+  const aiEnabled = property?.capabilities?.aiConcierge !== false
+  const multilingualEnabled = property?.capabilities?.multilingual !== false
+
+  useEffect(() => {
+    // Only auto-detect language for hosts that have multilingual enabled.
+    if (multilingualEnabled) setLang(getInitialLang())
+    else setLang('en')
+  }, [multilingualEnabled])
 
   const changeLang = (code) => {
     setLang(code)
@@ -85,7 +93,7 @@ function GuestPage() {
         <AnimatePresence mode="wait">
           {view === 'home' && (
             <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <Hero property={property} photo={heroPhoto} lang={lang} onLangChange={changeLang} t={t} />
+              <Hero property={property} photo={heroPhoto} lang={lang} onLangChange={changeLang} t={t} multilingualEnabled={multilingualEnabled} />
 
               <div className="px-5 -mt-12 relative z-10">
                 <Card className="rounded-3xl overflow-hidden shadow-xl">
@@ -114,16 +122,18 @@ function GuestPage() {
               </div>
 
               <div className="px-5 mt-6">
-                <button onClick={() => setChatOpen(true)} className="w-full rounded-3xl p-5 bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900 text-left shadow-xl active:scale-[0.99] transition">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs opacity-80"><Sparkles className="h-3.5 w-3.5" />{t.aiConcierge}</div>
-                      <div className="text-lg font-semibold mt-1">{t.askAnything}</div>
-                      <div className="text-xs opacity-80 mt-1">{t.askExamples}</div>
+                {aiEnabled ? (
+                  <button onClick={() => setChatOpen(true)} className="w-full rounded-3xl p-5 bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900 text-left shadow-xl active:scale-[0.99] transition">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="flex items-center gap-2 text-xs opacity-80"><Sparkles className="h-3.5 w-3.5" />{t.aiConcierge}</div>
+                        <div className="text-lg font-semibold mt-1">{t.askAnything}</div>
+                        <div className="text-xs opacity-80 mt-1">{t.askExamples}</div>
+                      </div>
+                      <ChevronRight className="h-5 w-5" />
                     </div>
-                    <ChevronRight className="h-5 w-5" />
-                  </div>
-                </button>
+                  </button>
+                ) : null}
               </div>
 
               {(property.faq || []).length > 0 && (
@@ -191,7 +201,7 @@ function Centered({ children }) {
   return <div className="min-h-screen flex items-center justify-center p-6 text-center">{children}</div>
 }
 
-function Hero({ property, photo, lang, onLangChange, t }) {
+function Hero({ property, photo, lang, onLangChange, t, multilingualEnabled = true }) {
   const photos = property.photos?.length ? property.photos : [photo]
   const [idx, setIdx] = useState(0)
   useEffect(() => {
@@ -217,7 +227,7 @@ function Hero({ property, photo, lang, onLangChange, t }) {
         <div className="bg-black/30 backdrop-blur text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5">
           <Compass className="h-3 w-3" /> StayPilot
         </div>
-        <LanguageSwitcher lang={lang} onChange={onLangChange} />
+        {multilingualEnabled && <LanguageSwitcher lang={lang} onChange={onLangChange} />}
       </div>
       {photos.length > 1 && (
         <div className="absolute bottom-16 left-0 right-0 flex justify-center gap-1">

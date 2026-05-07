@@ -601,6 +601,381 @@ class TestRunner:
                 self.failed += 1
                 self.log(f"❌ FAIL: Delete multi-tenant test - {str(e)}", "FAIL")
 
+    def test_plan_gating(self):
+        """Test FREE/PRO/PREMIUM plan gating across backend"""
+        self.log("\n=== Testing Plan Gating (FREE/PRO/PREMIUM) ===")
+        
+        # 1. Test default FREE plan on register
+        self.log("\n--- Test 1: Default FREE plan on register ---")
+        try:
+            timestamp = int(time.time())
+            new_email = f"plantest{timestamp}@staypilot.app"
+            response = requests.post(f"{BASE_URL}/auth/register", json={
+                "email": new_email,
+                "password": "test1234",
+                "name": "Plan Test User"
+            }, timeout=10)
+            
+            if self.assert_status(response, 200, "Register new user"):
+                data = response.json()
+                if self.assert_field(data, "user", "Register response has user"):
+                    user = data["user"]
+                    self.assert_value(user.get("plan"), "FREE", "New user defaults to FREE plan")
+                    free_token = data.get("token")
+                    
+                    # Verify via /auth/me
+                    me_response = requests.get(f"{BASE_URL}/auth/me", 
+                        headers={"Authorization": f"Bearer {free_token}"}, timeout=10)
+                    if self.assert_status(me_response, 200, "GET /auth/me for FREE user"):
+                        me_data = me_response.json()
+                        if self.assert_field(me_data, "user", "/auth/me response"):
+                            self.assert_value(me_data["user"].get("plan"), "FREE", "/auth/me reflects FREE plan")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: Default FREE plan test - {str(e)}", "FAIL")
+        
+        # 2. Test maxProperties enforcement (FREE allows 1 property)
+        self.log("\n--- Test 2: maxProperties enforcement (FREE=1) ---")
+        try:
+            # Login as freetest@staypilot.app
+            login_response = requests.post(f"{BASE_URL}/auth/login", json={
+                "email": "freetest@staypilot.app",
+                "password": "test1234"
+            }, timeout=10)
+            
+            if self.assert_status(login_response, 200, "Login as FREE user"):
+                free_token = login_response.json().get("token")
+                headers = {"Authorization": f"Bearer {free_token}"}
+                
+                # Get existing properties count
+                props_response = requests.get(f"{BASE_URL}/properties", headers=headers, timeout=10)
+                if props_response.status_code == 200:
+                    existing_count = len(props_response.json().get("properties", []))
+                    self.log(f"   FREE user has {existing_count} existing properties")
+                    
+                    # If already at limit, try to create another (should fail with 402)
+                    if existing_count >= 1:
+                        create_response = requests.post(f"{BASE_URL}/properties", 
+                            headers=headers,
+                            json={"name": "Second Property (should fail)", "description": "Test"}, 
+                            timeout=10)
+                        
+                        if self.assert_status(create_response, 402, "Create 2nd property as FREE user (should fail)"):
+                            error_data = create_response.json()
+                            self.assert_field(error_data, "code", "402 response has code field")
+                            self.assert_value(error_data.get("code"), "plan_required", "Error code is plan_required")
+                            self.assert_field(error_data, "requiredPlan", "402 response has requiredPlan")
+                            self.assert_value(error_data.get("requiredPlan"), "PRO", "requiredPlan is PRO")
+                    else:
+                        # Create first property (should succeed)
+                        create1 = requests.post(f"{BASE_URL}/properties", 
+                            headers=headers,
+                            json={"name": "First Property", "description": "Test"}, 
+                            timeout=10)
+                        if self.assert_status(create1, 200, "Create 1st property as FREE user (should succeed)"):
+                            # Try to create second (should fail)
+                            create2 = requests.post(f"{BASE_URL}/properties", 
+                                headers=headers,
+                                json={"name": "Second Property", "description": "Test"}, 
+                                timeout=10)
+                            if self.assert_status(create2, 402, "Create 2nd property as FREE user (should fail)"):
+                                error_data = create2.json()
+                                self.assert_value(error_data.get("code"), "plan_required", "Error code is plan_required")
+                                self.assert_value(error_data.get("requiredPlan"), "PRO", "requiredPlan is PRO")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: maxProperties test - {str(e)}", "FAIL")
+        
+        # 3. Test AI suggest gating
+        self.log("\n--- Test 3: AI suggest gating (FREE blocked) ---")
+        try:
+            # Use FREE user token and property
+            login_response = requests.post(f"{BASE_URL}/auth/login", json={
+                "email": "freetest@staypilot.app",
+                "password": "test1234"
+            }, timeout=10)
+            
+            if login_response.status_code == 200:
+                free_token = login_response.json().get("token")
+                headers = {"Authorization": f"Bearer {free_token}"}
+                
+                # Get first property
+                props_response = requests.get(f"{BASE_URL}/properties", headers=headers, timeout=10)
+                if props_response.status_code == 200:
+                    properties = props_response.json().get("properties", [])
+                    if properties:
+                        prop_id = properties[0]["id"]
+                        
+                        # Try AI suggest (should fail with 402)
+                        suggest_response = requests.post(
+                            f"{BASE_URL}/properties/{prop_id}/ai-suggest",
+                            headers=headers,
+                            json={"category": "restaurants", "count": 3, "location": {"city": "Miami", "country": "USA"}},
+                            timeout=10
+                        )
+                        
+                        if self.assert_status(suggest_response, 402, "AI suggest as FREE user (should fail)"):
+                            error_data = suggest_response.json()
+                            self.assert_value(error_data.get("code"), "plan_required", "Error code is plan_required")
+                            self.assert_value(error_data.get("requiredPlan"), "PRO", "requiredPlan is PRO")
+                    else:
+                        self.log("   ⚠️  No properties found for FREE user, skipping AI suggest test", "WARN")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: AI suggest gating test - {str(e)}", "FAIL")
+        
+        # 4. Test Analytics gating
+        self.log("\n--- Test 4: Analytics gating (FREE blocked) ---")
+        try:
+            login_response = requests.post(f"{BASE_URL}/auth/login", json={
+                "email": "freetest@staypilot.app",
+                "password": "test1234"
+            }, timeout=10)
+            
+            if login_response.status_code == 200:
+                free_token = login_response.json().get("token")
+                headers = {"Authorization": f"Bearer {free_token}"}
+                
+                # Get first property
+                props_response = requests.get(f"{BASE_URL}/properties", headers=headers, timeout=10)
+                if props_response.status_code == 200:
+                    properties = props_response.json().get("properties", [])
+                    if properties:
+                        prop_id = properties[0]["id"]
+                        
+                        # Try analytics (should fail with 402)
+                        analytics_response = requests.get(
+                            f"{BASE_URL}/analytics/{prop_id}",
+                            headers=headers,
+                            timeout=10
+                        )
+                        
+                        if self.assert_status(analytics_response, 402, "Analytics as FREE user (should fail)"):
+                            error_data = analytics_response.json()
+                            self.assert_value(error_data.get("code"), "plan_required", "Error code is plan_required")
+                            self.assert_value(error_data.get("requiredPlan"), "PRO", "requiredPlan is PRO")
+                    else:
+                        self.log("   ⚠️  No properties found for FREE user, skipping analytics test", "WARN")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: Analytics gating test - {str(e)}", "FAIL")
+        
+        # 5. Test AI concierge gating (public endpoint, gated by HOST plan)
+        self.log("\n--- Test 5: AI concierge gating (FREE host blocked) ---")
+        try:
+            # Get FREE user's property ID (no auth needed for public endpoint)
+            login_response = requests.post(f"{BASE_URL}/auth/login", json={
+                "email": "freetest@staypilot.app",
+                "password": "test1234"
+            }, timeout=10)
+            
+            if login_response.status_code == 200:
+                free_token = login_response.json().get("token")
+                headers = {"Authorization": f"Bearer {free_token}"}
+                
+                props_response = requests.get(f"{BASE_URL}/properties", headers=headers, timeout=10)
+                if props_response.status_code == 200:
+                    properties = props_response.json().get("properties", [])
+                    if properties:
+                        prop_id = properties[0]["id"]
+                        
+                        # Try concierge (public endpoint, no auth, but gated by host plan)
+                        concierge_response = requests.post(
+                            f"{BASE_URL}/public/properties/{prop_id}/concierge",
+                            json={"message": "What's the WiFi password?"},
+                            timeout=10
+                        )
+                        
+                        if self.assert_status(concierge_response, 402, "AI concierge for FREE host property (should fail)"):
+                            error_data = concierge_response.json()
+                            self.assert_value(error_data.get("code"), "plan_required", "Error code is plan_required")
+                            self.assert_value(error_data.get("requiredPlan"), "PRO", "requiredPlan is PRO")
+                    else:
+                        self.log("   ⚠️  No properties found for FREE user, skipping concierge test", "WARN")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: AI concierge gating test - {str(e)}", "FAIL")
+        
+        # 6. Test public property capabilities injection
+        self.log("\n--- Test 6: Public property capabilities injection ---")
+        try:
+            # Get FREE user's property
+            login_response = requests.post(f"{BASE_URL}/auth/login", json={
+                "email": "freetest@staypilot.app",
+                "password": "test1234"
+            }, timeout=10)
+            
+            if login_response.status_code == 200:
+                free_token = login_response.json().get("token")
+                headers = {"Authorization": f"Bearer {free_token}"}
+                
+                props_response = requests.get(f"{BASE_URL}/properties", headers=headers, timeout=10)
+                if props_response.status_code == 200:
+                    properties = props_response.json().get("properties", [])
+                    if properties:
+                        prop_id = properties[0]["id"]
+                        
+                        # Fetch public property (no auth)
+                        public_response = requests.get(
+                            f"{BASE_URL}/public/properties/{prop_id}",
+                            timeout=10
+                        )
+                        
+                        if self.assert_status(public_response, 200, "GET public property"):
+                            data = public_response.json()
+                            if self.assert_field(data, "property", "Public property response"):
+                                prop = data["property"]
+                                # Check capabilities field
+                                if self.assert_field(prop, "capabilities", "Property has capabilities field"):
+                                    caps = prop["capabilities"]
+                                    self.assert_value(caps.get("aiConcierge"), False, "FREE host: aiConcierge=false")
+                                    self.assert_value(caps.get("multilingual"), False, "FREE host: multilingual=false")
+                                
+                                # Check hostPlan field
+                                if self.assert_field(prop, "hostPlan", "Property has hostPlan field"):
+                                    self.assert_value(prop.get("hostPlan"), "FREE", "hostPlan is FREE")
+                                
+                                # Verify hostId is NOT in response
+                                self.assert_not_field(prop, "hostId", "hostId excluded from public response")
+                    else:
+                        self.log("   ⚠️  No properties found for FREE user, skipping capabilities test", "WARN")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: Public property capabilities test - {str(e)}", "FAIL")
+        
+        # 7. Test photos & recommendations cap on PUT
+        self.log("\n--- Test 7: Photos & recommendations cap on PUT ---")
+        try:
+            login_response = requests.post(f"{BASE_URL}/auth/login", json={
+                "email": "freetest@staypilot.app",
+                "password": "test1234"
+            }, timeout=10)
+            
+            if login_response.status_code == 200:
+                free_token = login_response.json().get("token")
+                headers = {"Authorization": f"Bearer {free_token}"}
+                
+                props_response = requests.get(f"{BASE_URL}/properties", headers=headers, timeout=10)
+                if props_response.status_code == 200:
+                    properties = props_response.json().get("properties", [])
+                    if properties:
+                        prop_id = properties[0]["id"]
+                        
+                        # Try to update with 5 photos (should be capped to 3)
+                        update_response = requests.put(
+                            f"{BASE_URL}/properties/{prop_id}",
+                            headers=headers,
+                            json={
+                                "photos": ["photo1.jpg", "photo2.jpg", "photo3.jpg", "photo4.jpg", "photo5.jpg"],
+                                "recommendations": {
+                                    "restaurants": [
+                                        {"name": "R1"}, {"name": "R2"}, {"name": "R3"}, 
+                                        {"name": "R4"}, {"name": "R5"}, {"name": "R6"}, 
+                                        {"name": "R7"}, {"name": "R8"}
+                                    ]
+                                }
+                            },
+                            timeout=10
+                        )
+                        
+                        if self.assert_status(update_response, 200, "PUT property with excess photos/recs"):
+                            data = update_response.json()
+                            if self.assert_field(data, "property", "PUT response has property"):
+                                prop = data["property"]
+                                # Check photos capped to 3
+                                photos = prop.get("photos", [])
+                                self.assert_value(len(photos), 3, "Photos capped to 3 for FREE plan")
+                                
+                                # Check recommendations capped to 5 per category
+                                recs = prop.get("recommendations", {})
+                                restaurants = recs.get("restaurants", [])
+                                self.assert_value(len(restaurants), 5, "Restaurants capped to 5 for FREE plan")
+                    else:
+                        self.log("   ⚠️  No properties found for FREE user, skipping cap test", "WARN")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: Photos/recommendations cap test - {str(e)}", "FAIL")
+        
+        # 8. Test upload endpoint gating
+        self.log("\n--- Test 8: Upload endpoint gating (FREE returns 503) ---")
+        try:
+            login_response = requests.post(f"{BASE_URL}/auth/login", json={
+                "email": "freetest@staypilot.app",
+                "password": "test1234"
+            }, timeout=10)
+            
+            if login_response.status_code == 200:
+                free_token = login_response.json().get("token")
+                headers = {"Authorization": f"Bearer {free_token}"}
+                
+                # Try to upload (should return 503 with plan_required)
+                # Note: We're not sending actual file data, just testing the plan gate
+                upload_response = requests.post(
+                    f"{BASE_URL}/upload",
+                    headers=headers,
+                    files={"file": ("test.jpg", b"fake image data", "image/jpeg")},
+                    timeout=10
+                )
+                
+                if self.assert_status(upload_response, 503, "Upload as FREE user (should return 503)"):
+                    error_data = upload_response.json()
+                    # Check for plan_required in response
+                    if "plan_required" in str(error_data).lower() or error_data.get("error") == "plan_required":
+                        self.passed += 1
+                        self.log("✅ PASS: Upload response contains plan_required", "PASS")
+                    else:
+                        self.failed += 1
+                        self.log(f"❌ FAIL: Upload response missing plan_required: {error_data}", "FAIL")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: Upload gating test - {str(e)}", "FAIL")
+        
+        # 9. Test regression - basic auth and CRUD still work for FREE user
+        self.log("\n--- Test 9: Regression check (basic auth/CRUD work for FREE) ---")
+        try:
+            # Login
+            login_response = requests.post(f"{BASE_URL}/auth/login", json={
+                "email": "freetest@staypilot.app",
+                "password": "test1234"
+            }, timeout=10)
+            self.assert_status(login_response, 200, "FREE user can login")
+            
+            if login_response.status_code == 200:
+                free_token = login_response.json().get("token")
+                headers = {"Authorization": f"Bearer {free_token}"}
+                
+                # /auth/me works
+                me_response = requests.get(f"{BASE_URL}/auth/me", headers=headers, timeout=10)
+                self.assert_status(me_response, 200, "FREE user can access /auth/me")
+                
+                # GET properties works
+                props_response = requests.get(f"{BASE_URL}/properties", headers=headers, timeout=10)
+                self.assert_status(props_response, 200, "FREE user can GET properties")
+                
+                # GET single property works
+                if props_response.status_code == 200:
+                    properties = props_response.json().get("properties", [])
+                    if properties:
+                        prop_id = properties[0]["id"]
+                        single_response = requests.get(f"{BASE_URL}/properties/{prop_id}", headers=headers, timeout=10)
+                        self.assert_status(single_response, 200, "FREE user can GET single property")
+                        
+                        # PUT property works (basic update)
+                        put_response = requests.put(
+                            f"{BASE_URL}/properties/{prop_id}",
+                            headers=headers,
+                            json={"description": "Updated description"},
+                            timeout=10
+                        )
+                        self.assert_status(put_response, 200, "FREE user can PUT property")
+                        
+                        # Public fetch works
+                        public_response = requests.get(f"{BASE_URL}/public/properties/{prop_id}", timeout=10)
+                        self.assert_status(public_response, 200, "Public property fetch works")
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: Regression check - {str(e)}", "FAIL")
+
     def run_all_tests(self):
         """Run all test suites"""
         self.log("=" * 80)
@@ -618,6 +993,7 @@ class TestRunner:
         self.test_ai_concierge()
         self.test_analytics()
         self.test_delete_property()
+        self.test_plan_gating()  # NEW: Plan gating tests
         
         # Print summary
         self.log("\n" + "=" * 80)
