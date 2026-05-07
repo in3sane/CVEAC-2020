@@ -7,7 +7,7 @@ import {
   Wifi, Copy, MapPin, Sparkles, Phone, BookOpen, Sun, Cloud, CloudRain, CloudSnow,
   ChefHat, Waves, Martini, Camera, Bike, ShoppingBag, Music, Gem, Send, X,
   KeyRound, LogOut as Out, Compass, ChevronRight, Globe2, MessageCircle, ArrowLeft,
-  AlertTriangle, Languages,
+  AlertTriangle, Languages, Star,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -374,23 +374,45 @@ function CategoryView({ property, catKey, onBack }) {
       <button onClick={onBack} className="flex items-center text-sm text-muted-foreground mb-4"><ArrowLeft className="h-4 w-4 mr-1" />Back</button>
       <h2 className="text-2xl font-semibold tracking-tight flex items-center gap-2"><meta.icon className="h-5 w-5" />{meta.label}</h2>
       <div className="mt-4 space-y-3">
-        {items.map((it, i) => (
-          <Card key={i} className="rounded-2xl">
-            <CardContent className="p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="font-semibold">{it.name}</div>
-                  {it.description && <div className="text-sm text-muted-foreground mt-1">{it.description}</div>}
-                  {it.address && <div className="text-xs text-muted-foreground mt-2 flex items-center gap-1"><MapPin className="h-3 w-3" />{it.address}</div>}
+        {items.map((it, i) => {
+          const rating = parseFloat(it.rating || 0)
+          return (
+            <Card key={i} className="rounded-2xl overflow-hidden">
+              {it.image && (
+                <div className="aspect-[16/9] bg-muted relative">
+                  <img src={it.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                  {rating > 0 && (
+                    <div className="absolute top-3 left-3 flex items-center gap-1 bg-black/55 backdrop-blur text-white text-xs px-2 py-1 rounded-full">
+                      <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{rating.toFixed(1)}
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="flex gap-2 mt-3">
-                {it.address && <Button size="sm" variant="outline" onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.name + ' ' + it.address)}`, '_blank')}>Map</Button>}
-                {it.link && <Button size="sm" variant="outline" onClick={() => window.open(it.link, '_blank')}>Visit</Button>}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+              )}
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <div className="font-semibold">{it.name}</div>
+                      {!it.image && rating > 0 && (
+                        <div className="flex items-center gap-0.5 text-xs">
+                          <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{rating.toFixed(1)}
+                        </div>
+                      )}
+                    </div>
+                    {it.description && <div className="text-sm text-muted-foreground mt-1">{it.description}</div>}
+                    {it.address && <div className="text-xs text-muted-foreground mt-2 flex items-center gap-1"><MapPin className="h-3 w-3" />{it.address}</div>}
+                  </div>
+                </div>
+                <div className="flex gap-2 mt-3">
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.name + ' ' + (it.address || ''))}`, '_blank')}>
+                    <MapPin className="h-3.5 w-3.5 mr-1.5" />Map
+                  </Button>
+                  {it.link && <Button size="sm" variant="outline" className="rounded-full" onClick={() => window.open(it.link, '_blank')}>Visit</Button>}
+                </div>
+              </CardContent>
+            </Card>
+          )
+        })}
       </div>
     </motion.div>
   )

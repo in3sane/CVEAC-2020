@@ -232,6 +232,42 @@ test_plan:
   test_all: false
   test_priority: "high_first"
 
+  - task: "Geocoding endpoint"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "GET /api/geocode?q=... proxies OpenStreetMap Nominatim. Verified for Marbella Spain returns lat/lng."
+
+  - task: "AI suggest endpoint (GPT-5 generates location-aware picks)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js + /app/scripts/ai_concierge.py (suggest mode)"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "POST /api/properties/:id/ai-suggest {category,count}. Auth + host scoped. Uses Python sidecar in 'suggest' mode -> returns JSON array of {name,description,address,rating}. Verified: returned 3 authentic Marbella restaurants with addresses & ratings."
+
+  - task: "Analytics topQuestions"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "Analytics endpoint now returns topQuestions[] from concierge_query events meta. Verified rendering in dashboard."
+
 agent_communication:
     - agent: "main"
       message: |
@@ -246,6 +282,22 @@ agent_communication:
         property), public read works without auth, event logging, AI concierge multi-turn
         (same sessionId persists context across two messages), and analytics aggregation
         after firing some events.
+    - agent: "main"
+      message: |
+        DASHBOARD UX/UI v2 OVERHAUL complete. Premium redesign with:
+        - Removed manual lat/lng (auto-geocoded via Nominatim on Save or via 'Detect' button)
+        - Hero image preview at top of editor (with property title in Playfair Display)
+        - Live mobile phone-frame preview (iframe of /g/[id] in iPhone-style chassis), refreshable
+        - Full-screen "Preview Guest Experience" dialog (phone frame)
+        - Floating gradient AI Concierge sphere bottom-right of editor (host can test their AI)
+        - Visual recommendation cards: image, rating (stars), description, address (Maps), website link
+        - "AI suggest" button per category - calls GPT-5 to generate authentic local picks; multi-select dialog
+        - Premium analytics with gradient-glow stat tiles, animated bar chart, top guest questions list
+        - Inter + Playfair Display fonts, glassmorphism header, soft/luxe shadows, smoother framer-motion
+        - Sidebar nav on desktop, pill nav on mobile
+        - Property cards now have hero image with dark gradient overlay + title overlay
+        Backend additions: GET /api/geocode, POST /api/properties/:id/ai-suggest, analytics topQuestions.
+        Ship-ready.
     - agent: "testing"
       message: |
         🎉 BACKEND TESTING COMPLETE - ALL 69 TESTS PASSED!

@@ -19,7 +19,7 @@ function slugify(s) {
     .slice(0, 50) || 'property';
 }
 
-async function callPythonConcierge(payload) {
+async function callPython(payload) {
   return new Promise((resolve) => {
     const pythonBin = process.env.PYTHON_BIN || '/root/.venv/bin/python3';
     const py = spawn(pythonBin, ['/app/scripts/ai_concierge.py']);
@@ -40,6 +40,26 @@ async function callPythonConcierge(payload) {
     py.stdin.end();
   });
 }
+const callPythonConcierge = callPython;
+
+async function geocodeAddress(query) {
+  if (!query || !query.trim()) return null;
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'StayPilot/1.0 (host concierge SaaS)' },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.length) return null;
+    const it = data[0];
+    return {
+      lat: parseFloat(it.lat),
+      lng: parseFloat(it.lon),
+      display: it.display_name,
+    };
+  } catch { return null; }
+}
 
 function defaultRecommendations() {
   return {
@@ -55,6 +75,14 @@ export async function GET(request, { params }) {
   try {
     if (path === '' || path === 'health') {
       return json({ ok: true, service: 'StayPilot API' });
+    }
+
+    if (path === 'geocode') {
+      const url = new URL(request.url);
+      const q = url.searchParams.get('q') || '';
+      const result = await geocodeAddress(q);
+      if (!result) return err('Could not find that address', 404);
+      return json(result);
     }
 
     if (path === 'auth/me') {
@@ -102,7 +130,11 @@ export async function GET(request, { params }) {
         const k = new Date(e.createdAt).toISOString().slice(0, 10);
         if (k in last7) last7[k]++;
       });
-      return json({ counts, last7Days: last7, totalEvents: events.length });
+      const topQuestions = events
+        .filter(e => e.type === 'concierge_query' && e.meta?.question)
+        .slice(0, 8)
+        .map(e => ({ q: e.meta.question, at: e.createdAt }));
+      return json({ counts, last7Days: last7, totalEvents: events.length, topQuestions });
     }
 
     const publicMatch = path.match(/^public\/properties\/([^/]+)$/);
@@ -192,6 +224,23 @@ export async function POST(request, { params }) {
       await db.collection('properties').insertOne(property);
       delete property._id;
       return json({ property });
+    }
+
+    const aiSuggestMatch = path.match(/^properties\/([^/]+)\/ai-suggest$/);
+    if (aiSuggestMatch) {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const propId = aiSuggestMatch[1];
+      const p = await db.collection('properties').findOne({ id: propId, hostId: u.id });
+      if (!p) return err('Not found', 404);
+      const category = body.category || 'restaurants';
+      const count = Math.min(8, Math.max(1, body.count || 5));
+      const location = [p.location?.address, p.location?.city, p.location?.country].filter(Boolean).join(', ') || p.location?.city || '';
+      if (!location) return err('Add a property city or address first', 400);
+      const existing = (p.recommendations?.[category] || []).map(r => r.name).filter(Boolean);
+      const result = await callPython({ mode: 'suggest', category, location, existing, count, model: 'gpt-5' });
+      if (result.error) return err(result.error, 500);
+      return json({ suggestions: result.suggestions || [] });
     }
 
     const scanMatch = path.match(/^public\/properties\/([^/]+)\/event$/);

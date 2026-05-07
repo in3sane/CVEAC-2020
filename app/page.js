@@ -1,13 +1,15 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
 import QRCode from 'react-qr-code'
 import {
   Compass, Wifi, KeyRound, Sparkles, MapPin, QrCode, Plus, LogOut, Moon, Sun,
   Image as ImageIcon, Trash2, ExternalLink, Copy, Edit3, ChevronRight, ArrowRight,
-  Languages, BarChart3, Globe2, Building2, Star, ShieldCheck, Mail, Eye, Settings, X,
+  Languages, BarChart3, Building2, Star, ShieldCheck, Eye, Settings, X, Wand2,
+  ChefHat, Waves, Martini, Camera, Bike, ShoppingBag, Music, Gem, MessageCircle,
+  Send, Smartphone, ArrowLeft, Loader2, Search, Home, BookOpen, Phone, RefreshCw,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -16,10 +18,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import api from '@/lib/api'
 
 const HERO_IMAGES = [
@@ -30,15 +32,17 @@ const HERO_IMAGES = [
 ]
 
 const REC_CATEGORIES = [
-  { key: 'restaurants', label: 'Restaurants', icon: '🍽️' },
-  { key: 'beaches', label: 'Beaches', icon: '🏖️' },
-  { key: 'bars', label: 'Bars', icon: '🍸' },
-  { key: 'attractions', label: 'Attractions', icon: '🎡' },
-  { key: 'activities', label: 'Activities', icon: '🚴' },
-  { key: 'shops', label: 'Shops', icon: '🛍️' },
-  { key: 'nightlife', label: 'Nightlife', icon: '🎶' },
-  { key: 'hiddenGems', label: 'Hidden Gems', icon: '💎' },
+  { key: 'restaurants', label: 'Restaurants', icon: ChefHat, hint: 'Where locals eat' },
+  { key: 'beaches', label: 'Beaches', icon: Waves, hint: 'Sand & sea' },
+  { key: 'bars', label: 'Bars', icon: Martini, hint: 'Drinks & vibes' },
+  { key: 'attractions', label: 'Attractions', icon: Camera, hint: 'Must-see places' },
+  { key: 'activities', label: 'Activities', icon: Bike, hint: 'Things to do' },
+  { key: 'shops', label: 'Shops', icon: ShoppingBag, hint: 'Boutiques & markets' },
+  { key: 'nightlife', label: 'Nightlife', icon: Music, hint: 'After dark' },
+  { key: 'hiddenGems', label: 'Hidden Gems', icon: Gem, hint: 'Local secrets' },
 ]
+
+const AI_SUGGESTIBLE = ['restaurants', 'attractions', 'activities', 'hiddenGems', 'beaches', 'bars', 'nightlife']
 
 function useAuth() {
   const [user, setUser] = useState(null)
@@ -54,18 +58,12 @@ function useAuth() {
       .finally(() => setLoading(false))
   }, [])
 
-  const login = (t, u) => {
-    localStorage.setItem('sp-token', t)
-    setToken(t); setUser(u)
-  }
-  const logout = () => {
-    localStorage.removeItem('sp-token')
-    setToken(null); setUser(null)
-  }
+  const login = (t, u) => { localStorage.setItem('sp-token', t); setToken(t); setUser(u) }
+  const logout = () => { localStorage.removeItem('sp-token'); setToken(null); setUser(null) }
   return { user, token, loading, login, logout }
 }
 
-function ThemeToggle() {
+function ThemeToggle({ size = 'icon' }) {
   const [dark, setDark] = useState(false)
   useEffect(() => { setDark(document.documentElement.classList.contains('dark')) }, [])
   const toggle = () => {
@@ -75,19 +73,21 @@ function ThemeToggle() {
     localStorage.setItem('sp-theme', next ? 'dark' : 'light')
   }
   return (
-    <Button variant="ghost" size="icon" onClick={toggle} aria-label="toggle theme">
+    <Button variant="ghost" size={size} onClick={toggle} aria-label="toggle theme" className="rounded-full">
       {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
     </Button>
   )
 }
 
-function Logo() {
+function Logo({ size = 'md' }) {
+  const text = size === 'lg' ? 'text-2xl' : 'text-lg'
+  const box = size === 'lg' ? 'h-10 w-10' : 'h-8 w-8'
   return (
-    <div className="flex items-center gap-2">
-      <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-white dark:to-zinc-300 flex items-center justify-center">
-        <Compass className="h-4 w-4 text-white dark:text-zinc-900" />
+    <div className="flex items-center gap-2.5">
+      <div className={`${box} rounded-xl bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-white dark:to-zinc-300 flex items-center justify-center shadow-lg`}>
+        <Compass className={`${size === 'lg' ? 'h-5 w-5' : 'h-4 w-4'} text-white dark:text-zinc-900`} />
       </div>
-      <span className="font-semibold tracking-tight text-lg">StayPilot</span>
+      <span className={`font-display font-semibold tracking-tight ${text}`}>StayPilot</span>
     </div>
   )
 }
@@ -101,69 +101,70 @@ function Landing({ onAuth }) {
         <nav className="flex items-center gap-2">
           <ThemeToggle />
           <Button variant="ghost" onClick={() => onAuth('login')}>Sign in</Button>
-          <Button onClick={() => onAuth('register')}>Get started</Button>
+          <Button onClick={() => onAuth('register')} className="rounded-full">Get started</Button>
         </nav>
       </header>
 
       <section className="container grid lg:grid-cols-2 gap-10 lg:gap-16 pt-10 lg:pt-20 pb-16">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} className="flex flex-col justify-center">
-          <Badge variant="secondary" className="w-fit mb-5 rounded-full px-3 py-1">
-            <Sparkles className="h-3 w-3 mr-1" /> AI concierge for every stay
+          <Badge variant="secondary" className="w-fit mb-5 rounded-full px-3 py-1.5 glass">
+            <Sparkles className="h-3 w-3 mr-1.5" /> AI concierge for every stay
           </Badge>
-          <h1 className="text-4xl md:text-6xl font-semibold tracking-tight leading-[1.05]">
+          <h1 className="font-display text-5xl md:text-7xl font-semibold tracking-tight leading-[1.02]">
             The paper guidebook is dead.
-            <br />
-            <span className="text-muted-foreground">Replace it with something guests love.</span>
+            <span className="block text-muted-foreground italic mt-2">Replace it with something guests love.</span>
           </h1>
-          <p className="mt-6 text-lg text-muted-foreground max-w-xl">
+          <p className="mt-7 text-lg text-muted-foreground max-w-xl leading-relaxed">
             StayPilot turns every property into a beautiful, AI-powered guest experience. One QR code, zero apps to install, instant answers in any language.
           </p>
           <div className="mt-8 flex gap-3">
-            <Button size="lg" onClick={() => onAuth('register')} className="rounded-full">
+            <Button size="lg" onClick={() => onAuth('register')} className="rounded-full px-7">
               Start free <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
             <Button size="lg" variant="outline" className="rounded-full" onClick={() => onAuth('login')}>
               Host sign in
             </Button>
           </div>
-          <div className="mt-10 grid grid-cols-3 gap-6 text-sm text-muted-foreground max-w-md">
-            <div><div className="font-semibold text-foreground text-2xl">3 min</div>setup</div>
-            <div><div className="font-semibold text-foreground text-2xl">1 QR</div>per property</div>
-            <div><div className="font-semibold text-foreground text-2xl">∞</div>guest happiness</div>
+          <div className="mt-12 grid grid-cols-3 gap-6 text-sm text-muted-foreground max-w-md">
+            <div><div className="font-display font-semibold text-foreground text-3xl">3 min</div>setup</div>
+            <div><div className="font-display font-semibold text-foreground text-3xl">1 QR</div>per property</div>
+            <div><div className="font-display font-semibold text-foreground text-3xl">∞</div>guest happiness</div>
           </div>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.7 }} className="relative">
           <div className="grid grid-cols-2 gap-3">
             {HERO_IMAGES.map((src, i) => (
-              <div key={i} className={`overflow-hidden rounded-3xl ${i === 0 ? 'col-span-2 aspect-[16/9]' : 'aspect-square'}`}>
+              <div key={i} className={`overflow-hidden rounded-3xl luxe-shadow ${i === 0 ? 'col-span-2 aspect-[16/9]' : 'aspect-square'}`}>
                 <img src={src} alt="" className="h-full w-full object-cover hover:scale-105 transition-transform duration-700" />
               </div>
             ))}
           </div>
-          <div className="absolute -bottom-6 -left-6 bg-card border rounded-2xl shadow-xl p-4 w-64 hidden md:block">
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="absolute -bottom-6 -left-6 glass rounded-2xl shadow-2xl p-4 w-64 hidden md:block">
             <div className="flex items-center gap-2 text-sm font-medium"><Sparkles className="h-4 w-4" /> AI concierge</div>
             <p className="text-xs text-muted-foreground mt-1">"What's the WiFi password and where can I get great pasta tonight?"</p>
-          </div>
+          </motion.div>
         </motion.div>
       </section>
 
-      <section className="container py-16 grid md:grid-cols-3 gap-6">
+      <section className="container py-16 grid md:grid-cols-3 gap-5">
         {[
           { icon: Building2, title: 'Multi-property', desc: 'Manage every villa, apartment and home from one elegant dashboard.' },
           { icon: QrCode, title: 'Dynamic QR', desc: 'A unique QR per property. Edit content anytime — guests always see the latest.' },
-          { icon: Sparkles, title: 'AI concierge', desc: 'GPT-5 trained on your property + recommendations. Available 24/7 to your guests.' },
+          { icon: Sparkles, title: 'AI concierge', desc: 'GPT-5 trained on your property + recommendations. Available 24/7.' },
           { icon: Languages, title: 'Multilingual', desc: 'Replies in your guest\'s language automatically.' },
           { icon: BarChart3, title: 'Analytics', desc: 'Know how many guests scanned, asked questions, copied WiFi.' },
           { icon: ShieldCheck, title: 'No app needed', desc: 'Pure mobile web. Save to home screen for an app-like feel.' },
         ].map((f, i) => (
-          <Card key={i} className="border-border/60">
-            <CardHeader>
-              <f.icon className="h-5 w-5 mb-2" />
-              <CardTitle className="text-base">{f.title}</CardTitle>
-              <CardDescription>{f.desc}</CardDescription>
-            </CardHeader>
-          </Card>
+          <motion.div key={i} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} viewport={{ once: true }}>
+            <Card className="border-border/60 soft-shadow hover:luxe-shadow transition-shadow h-full">
+              <CardHeader>
+                <div className="h-9 w-9 rounded-xl bg-secondary flex items-center justify-center mb-2"><f.icon className="h-4 w-4" /></div>
+                <CardTitle className="text-base">{f.title}</CardTitle>
+                <CardDescription>{f.desc}</CardDescription>
+              </CardHeader>
+            </Card>
+          </motion.div>
         ))}
       </section>
 
@@ -194,45 +195,42 @@ function AuthDialog({ open, mode, onClose, onSuccess }) {
       const { token, user } = await api(path, { method: 'POST', body })
       onSuccess(token, user)
       toast.success(tab === 'login' ? 'Welcome back!' : 'Account created!')
-    } catch (e) {
-      toast.error(e.message)
-    } finally {
-      setLoading(false)
-    }
+    } catch (e) { toast.error(e.message) }
+    finally { setLoading(false) }
   }
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md rounded-3xl">
         <DialogHeader>
-          <DialogTitle>{tab === 'login' ? 'Welcome back' : 'Create your host account'}</DialogTitle>
+          <DialogTitle className="font-display text-2xl">{tab === 'login' ? 'Welcome back' : 'Create your host account'}</DialogTitle>
           <DialogDescription>
             {tab === 'login' ? 'Sign in to manage your properties.' : 'Join StayPilot in seconds. No credit card required.'}
           </DialogDescription>
         </DialogHeader>
         <Tabs value={tab} onValueChange={setTab} className="mt-2">
-          <TabsList className="grid grid-cols-2 w-full">
-            <TabsTrigger value="login">Sign in</TabsTrigger>
-            <TabsTrigger value="register">Sign up</TabsTrigger>
+          <TabsList className="grid grid-cols-2 w-full rounded-full">
+            <TabsTrigger value="login" className="rounded-full">Sign in</TabsTrigger>
+            <TabsTrigger value="register" className="rounded-full">Sign up</TabsTrigger>
           </TabsList>
         </Tabs>
         <form onSubmit={submit} className="space-y-3 mt-4">
           {tab === 'register' && (
             <div className="space-y-1.5">
               <Label htmlFor="name">Name</Label>
-              <Input id="name" value={name} onChange={e => setName(e.target.value)} placeholder="Sofia" />
+              <Input id="name" value={name} onChange={e => setName(e.target.value)} placeholder="Sofia" className="rounded-xl" />
             </div>
           )}
           <div className="space-y-1.5">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)} required placeholder="you@host.com" />
+            <Input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)} required placeholder="you@host.com" className="rounded-xl" />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="password">Password</Label>
-            <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} placeholder="At least 6 characters" />
+            <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} placeholder="At least 6 characters" className="rounded-xl" />
           </div>
-          <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? 'Please wait…' : (tab === 'login' ? 'Sign in' : 'Create account')}
+          <Button type="submit" className="w-full rounded-full" disabled={loading}>
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (tab === 'login' ? 'Sign in' : 'Create account')}
           </Button>
         </form>
       </DialogContent>
@@ -240,90 +238,93 @@ function AuthDialog({ open, mode, onClose, onSuccess }) {
   )
 }
 
-/* ---------------- Dashboard ---------------- */
+/* ---------------- Dashboard Shell ---------------- */
 function Dashboard({ user, token, onLogout }) {
   const [properties, setProperties] = useState([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
-  const [editing, setEditing] = useState(null) // property object
-  const [view, setView] = useState('list') // list | analytics
+  const [editingId, setEditingId] = useState(null)
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true)
     try {
       const { properties } = await api('properties', { token })
       setProperties(properties || [])
     } catch (e) { toast.error(e.message) }
     finally { setLoading(false) }
-  }
-  useEffect(() => { refresh() }, [])
+  }, [token])
+  useEffect(() => { refresh() }, [refresh])
 
   const createProperty = async (name) => {
     try {
       const { property } = await api('properties', { method: 'POST', token, body: { name } })
       setProperties(p => [property, ...p])
-      setEditing(property)
+      setEditingId(property.id)
       setCreating(false)
       toast.success('Property created')
     } catch (e) { toast.error(e.message) }
   }
 
-  if (editing) {
-    return <PropertyEditor token={token} propertyId={editing.id} onBack={() => { setEditing(null); refresh() }} />
+  if (editingId) {
+    return <PropertyEditor token={token} propertyId={editingId} onBack={() => { setEditingId(null); refresh() }} />
   }
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b sticky top-0 z-30 bg-background/80 backdrop-blur">
+      <header className="border-b sticky top-0 z-30 glass">
         <div className="container flex items-center justify-between py-3">
           <Logo />
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <Button variant="ghost" size="sm" onClick={onLogout}><LogOut className="h-4 w-4 mr-1" />Sign out</Button>
+            <div className="hidden md:flex items-center gap-2 text-sm pl-2">
+              <div className="h-8 w-8 rounded-full bg-gradient-to-br from-zinc-700 to-zinc-900 dark:from-zinc-200 dark:to-zinc-400 flex items-center justify-center text-white dark:text-zinc-900 text-xs font-semibold">
+                {(user?.name || user?.email || '?').charAt(0).toUpperCase()}
+              </div>
+              <span className="font-medium">{user?.name || user?.email}</span>
+            </div>
+            <Button variant="ghost" size="sm" onClick={onLogout} className="rounded-full"><LogOut className="h-4 w-4 mr-1.5" />Sign out</Button>
           </div>
         </div>
       </header>
 
-      <div className="container py-8">
-        <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-8">
+      <div className="container py-10">
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-10">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Hi {user?.name?.split(' ')[0] || 'there'} 👋</h1>
-            <p className="text-muted-foreground mt-1">Manage your properties and the guest experience.</p>
+            <p className="text-sm text-muted-foreground">Welcome back</p>
+            <h1 className="font-display text-4xl md:text-5xl tracking-tight mt-1">Hi {user?.name?.split(' ')[0] || 'there'} 👋</h1>
+            <p className="text-muted-foreground mt-2">Your portfolio of digital concierges, all in one place.</p>
           </div>
-          <div className="flex gap-2">
-            <Button variant={view === 'list' ? 'default' : 'outline'} onClick={() => setView('list')}><Building2 className="h-4 w-4 mr-2" />Properties</Button>
-            <Button onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-2" />New property</Button>
-          </div>
-        </div>
+          <Button onClick={() => setCreating(true)} size="lg" className="rounded-full"><Plus className="h-4 w-4 mr-2" />New property</Button>
+        </motion.div>
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {[1,2,3].map(i => <div key={i} className="aspect-[4/3] rounded-2xl bg-muted animate-pulse" />)}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[1, 2, 3].map(i => <div key={i} className="aspect-[4/3] rounded-3xl bg-muted animate-pulse" />)}
           </div>
         ) : properties.length === 0 ? (
-          <Card className="p-12 text-center border-dashed">
+          <Card className="p-12 text-center border-dashed rounded-3xl">
             <CardHeader className="items-center">
-              <div className="h-16 w-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
+              <div className="h-16 w-16 rounded-2xl bg-secondary flex items-center justify-center mb-4">
                 <Building2 className="h-8 w-8 text-muted-foreground" />
               </div>
-              <CardTitle>No properties yet</CardTitle>
+              <CardTitle className="font-display text-2xl">No properties yet</CardTitle>
               <CardDescription>Create your first property and get a QR code in seconds.</CardDescription>
             </CardHeader>
             <CardContent>
-              <Button onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-2" />Create your first property</Button>
+              <Button onClick={() => setCreating(true)} className="rounded-full"><Plus className="h-4 w-4 mr-2" />Create your first property</Button>
             </CardContent>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {properties.map(p => <PropertyCard key={p.id} property={p} onEdit={() => setEditing(p)} token={token} onChange={refresh} />)}
-          </div>
+          <motion.div layout className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {properties.map(p => <PropertyCard key={p.id} property={p} onEdit={() => setEditingId(p.id)} token={token} onChange={refresh} />)}
+          </motion.div>
         )}
       </div>
 
       <Dialog open={creating} onOpenChange={setCreating}>
-        <DialogContent>
+        <DialogContent className="rounded-3xl">
           <DialogHeader>
-            <DialogTitle>Create a new property</DialogTitle>
+            <DialogTitle className="font-display text-2xl">Create a new property</DialogTitle>
             <DialogDescription>Give it a name. You can fill in everything else next.</DialogDescription>
           </DialogHeader>
           <NewPropertyForm onCreate={createProperty} />
@@ -339,9 +340,9 @@ function NewPropertyForm({ onCreate }) {
     <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) onCreate(name.trim()) }} className="space-y-3">
       <div className="space-y-1.5">
         <Label>Property name</Label>
-        <Input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Seaside Villa Marbella" required />
+        <Input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Seaside Villa Marbella" required className="rounded-xl" />
       </div>
-      <Button type="submit" className="w-full">Create</Button>
+      <Button type="submit" className="w-full rounded-full">Create</Button>
     </form>
   )
 }
@@ -351,64 +352,64 @@ function PropertyCard({ property, onEdit, token, onChange }) {
   const photo = property.photos?.[0]
   const guestUrl = typeof window !== 'undefined' ? `${window.location.origin}/g/${property.id}` : ''
 
-  const remove = async () => {
+  const remove = async (e) => {
+    e.stopPropagation()
     if (!confirm('Delete this property? This cannot be undone.')) return
     try { await api(`properties/${property.id}`, { method: 'DELETE', token }); toast.success('Deleted'); onChange() }
     catch (e) { toast.error(e.message) }
   }
 
   return (
-    <Card className="overflow-hidden group">
-      <div className="aspect-[4/3] bg-muted relative overflow-hidden">
-        {photo ? (
-          <img src={photo} alt={property.name} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500" />
-        ) : (
-          <div className="flex items-center justify-center h-full text-muted-foreground">
-            <ImageIcon className="h-10 w-10" />
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} whileHover={{ y: -4 }} transition={{ duration: 0.3 }}>
+      <Card className="overflow-hidden group cursor-pointer rounded-3xl luxe-shadow border-0 bg-card" onClick={onEdit}>
+        <div className="aspect-[4/3] bg-muted relative overflow-hidden">
+          {photo ? (
+            <img src={photo} alt={property.name} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700" />
+          ) : (
+            <div className="flex items-center justify-center h-full bg-gradient-to-br from-zinc-100 to-zinc-200 dark:from-zinc-800 dark:to-zinc-900 text-muted-foreground">
+              <ImageIcon className="h-12 w-12" />
+            </div>
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent" />
+          <div className="absolute top-3 right-3 flex gap-1.5">
+            <Button size="icon" variant="secondary" className="h-9 w-9 rounded-full glass border-white/30" onClick={(e) => { e.stopPropagation(); setShowQR(true) }}>
+              <QrCode className="h-4 w-4" />
+            </Button>
           </div>
-        )}
-        <div className="absolute top-3 right-3 flex gap-1.5">
-          <Button size="icon" variant="secondary" className="h-9 w-9 rounded-full shadow" onClick={() => setShowQR(true)}><QrCode className="h-4 w-4" /></Button>
-        </div>
-      </div>
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="font-semibold truncate">{property.name}</h3>
-            <p className="text-sm text-muted-foreground truncate">{property.location?.city || 'Add location'}</p>
+          <div className="absolute bottom-3 left-3 right-3 text-white">
+            <h3 className="font-display font-semibold text-xl truncate drop-shadow">{property.name}</h3>
+            <p className="text-sm opacity-90 flex items-center gap-1 truncate"><MapPin className="h-3 w-3" />{property.location?.city || 'Add location'}</p>
           </div>
         </div>
-        <div className="flex gap-2 mt-4">
-          <Button size="sm" variant="outline" onClick={onEdit} className="flex-1"><Edit3 className="h-3.5 w-3.5 mr-1.5" />Edit</Button>
-          <Button size="sm" variant="outline" onClick={() => window.open(`/g/${property.id}`, '_blank')}><Eye className="h-3.5 w-3.5 mr-1.5" />Preview</Button>
-          <Button size="sm" variant="ghost" onClick={remove}><Trash2 className="h-3.5 w-3.5" /></Button>
-        </div>
-      </CardContent>
+        <CardContent className="p-4 flex gap-2">
+          <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); onEdit() }} className="flex-1 rounded-full"><Edit3 className="h-3.5 w-3.5 mr-1.5" />Edit</Button>
+          <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); window.open(`/g/${property.id}`, '_blank') }} className="rounded-full"><Eye className="h-3.5 w-3.5 mr-1.5" />Preview</Button>
+          <Button size="sm" variant="ghost" onClick={remove} className="rounded-full"><Trash2 className="h-3.5 w-3.5" /></Button>
+        </CardContent>
+      </Card>
       <Dialog open={showQR} onOpenChange={setShowQR}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="sm:max-w-sm rounded-3xl">
           <DialogHeader>
-            <DialogTitle>Guest QR code</DialogTitle>
+            <DialogTitle className="font-display text-2xl">Guest QR</DialogTitle>
             <DialogDescription>Print and place inside the property.</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col items-center gap-4 py-4">
-            <div className="bg-white p-6 rounded-2xl">
-              <QRCode value={guestUrl} size={200} />
-            </div>
+          <div className="flex flex-col items-center gap-4 py-2">
+            <div className="bg-white p-6 rounded-2xl"><QRCode value={guestUrl} size={200} /></div>
             <div className="w-full">
               <Label className="text-xs">Guest link</Label>
               <div className="flex gap-2 mt-1">
-                <Input readOnly value={guestUrl} className="text-xs" />
-                <Button size="icon" variant="outline" onClick={() => { navigator.clipboard.writeText(guestUrl); toast.success('Copied!') }}><Copy className="h-4 w-4" /></Button>
+                <Input readOnly value={guestUrl} className="text-xs rounded-xl" />
+                <Button size="icon" variant="outline" className="rounded-xl" onClick={() => { navigator.clipboard.writeText(guestUrl); toast.success('Copied!') }}><Copy className="h-4 w-4" /></Button>
               </div>
             </div>
             <div className="flex gap-2 w-full">
-              <Button variant="outline" className="flex-1" onClick={() => window.open(guestUrl, '_blank')}><ExternalLink className="h-4 w-4 mr-2" />Open</Button>
-              <Button className="flex-1" onClick={() => printQR(guestUrl, property.name)}><QrCode className="h-4 w-4 mr-2" />Print</Button>
+              <Button variant="outline" className="flex-1 rounded-full" onClick={() => window.open(guestUrl, '_blank')}><ExternalLink className="h-4 w-4 mr-2" />Open</Button>
+              <Button className="flex-1 rounded-full" onClick={() => printQR(guestUrl, property.name)}><QrCode className="h-4 w-4 mr-2" />Print</Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
-    </Card>
+    </motion.div>
   )
 }
 
@@ -421,11 +422,27 @@ function printQR(url, name) {
 }
 
 /* ---------------- Property Editor ---------------- */
+const SECTIONS = [
+  { key: 'overview', label: 'Overview', icon: Home },
+  { key: 'photos', label: 'Photos', icon: ImageIcon },
+  { key: 'stay', label: 'Stay info', icon: KeyRound },
+  { key: 'rules', label: 'Rules & parking', icon: BookOpen },
+  { key: 'recs', label: 'Recommendations', icon: Compass },
+  { key: 'faq', label: 'FAQ & contacts', icon: MessageCircle },
+  { key: 'analytics', label: 'Analytics', icon: BarChart3 },
+]
+
 function PropertyEditor({ token, propertyId, onBack }) {
   const [property, setProperty] = useState(null)
-  const [tab, setTab] = useState('overview')
+  const [section, setSection] = useState('overview')
   const [saving, setSaving] = useState(false)
   const [analytics, setAnalytics] = useState(null)
+  const [previewKey, setPreviewKey] = useState(0) // to refresh iframe
+  const [showFullPreview, setShowFullPreview] = useState(false)
+  const [aiTestOpen, setAiTestOpen] = useState(false)
+  const [showQR, setShowQR] = useState(false)
+
+  const guestUrl = typeof window !== 'undefined' ? `${window.location.origin}/g/${propertyId}` : ''
 
   useEffect(() => {
     api(`properties/${propertyId}`, { token })
@@ -434,125 +451,523 @@ function PropertyEditor({ token, propertyId, onBack }) {
   }, [propertyId])
 
   useEffect(() => {
-    if (tab === 'analytics' && propertyId) {
+    if (section === 'analytics' && propertyId) {
       api(`analytics/${propertyId}`, { token }).then(setAnalytics).catch(() => {})
     }
-  }, [tab, propertyId])
+  }, [section, propertyId])
 
-  const update = (patch) => setProperty(p => ({ ...p, ...patch }))
+  const update = useCallback((patch) => setProperty(p => ({ ...p, ...patch })), [])
 
   const save = async () => {
     setSaving(true)
     try {
-      await api(`properties/${propertyId}`, { method: 'PUT', token, body: property })
+      // Auto-geocode if missing
+      let toSave = property
+      if ((!property.location?.lat || !property.location?.lng) && (property.location?.address || property.location?.city)) {
+        const q = [property.location?.address, property.location?.city, property.location?.country].filter(Boolean).join(', ')
+        try {
+          const geo = await api(`geocode?q=${encodeURIComponent(q)}`)
+          if (geo.lat && geo.lng) {
+            toSave = { ...property, location: { ...property.location, lat: geo.lat, lng: geo.lng } }
+            setProperty(toSave)
+          }
+        } catch {}
+      }
+      await api(`properties/${propertyId}`, { method: 'PUT', token, body: toSave })
       toast.success('Saved')
+      setPreviewKey(k => k + 1)
     } catch (e) { toast.error(e.message) }
     finally { setSaving(false) }
   }
 
-  if (!property) return <div className="min-h-screen flex items-center justify-center">Loading…</div>
+  if (!property) return (
+    <div className="min-h-screen flex items-center justify-center">
+      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+    </div>
+  )
+
+  const photo = property.photos?.[0] || HERO_IMAGES[0]
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b sticky top-0 z-30 bg-background/80 backdrop-blur">
+    <div className="min-h-screen bg-background relative">
+      {/* Top bar */}
+      <header className="sticky top-0 z-30 glass border-b">
         <div className="container flex items-center justify-between py-3 gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <Button variant="ghost" size="sm" onClick={onBack}>← Back</Button>
-            <Logo />
+            <Button variant="ghost" size="sm" onClick={onBack} className="rounded-full"><ArrowLeft className="h-4 w-4 mr-1" />Back</Button>
             <Separator orientation="vertical" className="h-6 hidden md:block" />
-            <span className="font-medium truncate hidden md:inline">{property.name}</span>
+            <Logo />
           </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => window.open(`/g/${property.id}`, '_blank')}><Eye className="h-4 w-4 mr-1.5" />Preview</Button>
-            <Button size="sm" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
+            <Button size="sm" variant="outline" onClick={() => setShowQR(true)} className="rounded-full hidden md:inline-flex"><QrCode className="h-4 w-4 mr-1.5" />QR</Button>
+            <Button size="sm" variant="outline" onClick={() => setShowFullPreview(true)} className="rounded-full"><Smartphone className="h-4 w-4 mr-1.5" />Preview</Button>
+            <Button size="sm" onClick={save} disabled={saving} className="rounded-full">
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save changes'}
+            </Button>
           </div>
         </div>
       </header>
 
-      <div className="container py-6">
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="flex flex-wrap gap-1 h-auto bg-transparent p-0 mb-6">
-            {[
-              ['overview','Overview'],['photos','Photos'],['stay','Stay info'],
-              ['rules','Rules & parking'],['recs','Recommendations'],
-              ['faq','FAQ & contacts'],['analytics','Analytics'],
-            ].map(([k, l]) => (
-              <TabsTrigger key={k} value={k} className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground rounded-full px-4">{l}</TabsTrigger>
-            ))}
-          </TabsList>
+      {/* Hero preview */}
+      <div className="relative h-[260px] md:h-[340px] overflow-hidden">
+        <motion.img
+          key={photo}
+          src={photo}
+          initial={{ scale: 1.05, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 1 }}
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-background/80 via-transparent to-transparent" />
+        <div className="container relative h-full flex items-end pb-8">
+          <div>
+            <Badge variant="secondary" className="rounded-full mb-3 glass">
+              <span className="h-2 w-2 rounded-full bg-emerald-500 mr-2 animate-pulse" /> Live
+            </Badge>
+            <h1 className="font-display text-4xl md:text-6xl font-semibold tracking-tight max-w-2xl drop-shadow-sm">
+              {property.name}
+            </h1>
+            <p className="text-muted-foreground mt-2 flex items-center gap-1.5"><MapPin className="h-4 w-4" />
+              {[property.location?.city, property.location?.country].filter(Boolean).join(', ') || 'Add a location to enable maps & weather'}
+            </p>
+          </div>
+        </div>
+      </div>
 
-          <TabsContent value="overview" className="space-y-4">
-            <Card><CardContent className="p-6 space-y-4">
-              <div className="space-y-1.5"><Label>Property name</Label><Input value={property.name} onChange={e => update({ name: e.target.value })} /></div>
-              <div className="space-y-1.5"><Label>Description</Label><Textarea rows={4} value={property.description} onChange={e => update({ description: e.target.value })} placeholder="Cozy 2BR villa with sea view…" /></div>
-              <div className="grid md:grid-cols-2 gap-4">
-                <div className="space-y-1.5"><Label>Address</Label><Input value={property.location?.address || ''} onChange={e => update({ location: { ...property.location, address: e.target.value } })} /></div>
-                <div className="space-y-1.5"><Label>City</Label><Input value={property.location?.city || ''} onChange={e => update({ location: { ...property.location, city: e.target.value } })} /></div>
-                <div className="space-y-1.5"><Label>Country</Label><Input value={property.location?.country || ''} onChange={e => update({ location: { ...property.location, country: e.target.value } })} /></div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5"><Label>Latitude</Label><Input type="number" step="any" value={property.location?.lat ?? ''} onChange={e => update({ location: { ...property.location, lat: e.target.value ? parseFloat(e.target.value) : null } })} /></div>
-                  <div className="space-y-1.5"><Label>Longitude</Label><Input type="number" step="any" value={property.location?.lng ?? ''} onChange={e => update({ location: { ...property.location, lng: e.target.value ? parseFloat(e.target.value) : null } })} /></div>
+      <div className="container py-8">
+        <div className="grid grid-cols-1 xl:grid-cols-[220px_1fr_360px] gap-6">
+          {/* Sidebar nav */}
+          <aside className="hidden xl:block">
+            <div className="sticky top-24 space-y-1">
+              {SECTIONS.map(s => {
+                const Icon = s.icon
+                const active = section === s.key
+                return (
+                  <button key={s.key} onClick={() => setSection(s.key)}
+                    className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
+                    <Icon className="h-4 w-4" />{s.label}
+                  </button>
+                )
+              })}
+            </div>
+          </aside>
+
+          {/* Main editor */}
+          <main className="min-w-0">
+            <div className="xl:hidden mb-4 flex gap-2 overflow-x-auto scrollbar-hide -mx-4 px-4">
+              {SECTIONS.map(s => (
+                <button key={s.key} onClick={() => setSection(s.key)}
+                  className={`whitespace-nowrap px-4 py-2 rounded-full text-sm font-medium transition ${section === s.key ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'}`}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            <AnimatePresence mode="wait">
+              <motion.div key={section} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+                {section === 'overview' && <OverviewTab property={property} update={update} />}
+                {section === 'photos' && <PhotosEditor photos={property.photos || []} onChange={(photos) => update({ photos })} />}
+                {section === 'stay' && <StayTab property={property} update={update} />}
+                {section === 'rules' && <RulesTab property={property} update={update} />}
+                {section === 'recs' && <RecsTab token={token} propertyId={propertyId} property={property} update={update} />}
+                {section === 'faq' && <FAQTab property={property} update={update} />}
+                {section === 'analytics' && <AnalyticsView data={analytics} />}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+
+          {/* Live phone preview */}
+          <aside className="hidden xl:block">
+            <div className="sticky top-24">
+              <div className="flex items-center justify-between mb-3 px-2">
+                <div>
+                  <div className="text-xs uppercase tracking-wider text-muted-foreground">Live preview</div>
+                  <div className="font-medium text-sm flex items-center gap-1.5"><Smartphone className="h-3.5 w-3.5" />Guest experience</div>
+                </div>
+                <Button variant="ghost" size="icon" onClick={() => setPreviewKey(k => k + 1)} className="h-8 w-8 rounded-full"><RefreshCw className="h-3.5 w-3.5" /></Button>
+              </div>
+              <div className="phone-frame mx-auto">
+                <div className="phone-screen">
+                  <iframe key={previewKey} src={`/g/${propertyId}`} className="w-full h-full border-0" title="Guest preview" />
                 </div>
               </div>
-            </CardContent></Card>
-          </TabsContent>
-
-          <TabsContent value="photos">
-            <PhotosEditor photos={property.photos || []} onChange={(photos) => update({ photos })} />
-          </TabsContent>
-
-          <TabsContent value="stay" className="space-y-4">
-            <Card><CardContent className="p-6 space-y-4">
-              <div className="grid md:grid-cols-2 gap-4">
-                <div className="space-y-1.5"><Label>WiFi network (SSID)</Label><Input value={property.wifi?.ssid || ''} onChange={e => update({ wifi: { ...property.wifi, ssid: e.target.value } })} /></div>
-                <div className="space-y-1.5"><Label>WiFi password</Label><Input value={property.wifi?.password || ''} onChange={e => update({ wifi: { ...property.wifi, password: e.target.value } })} /></div>
-              </div>
-              <div className="space-y-1.5"><Label>Check-in instructions</Label><Textarea rows={4} value={property.checkIn} onChange={e => update({ checkIn: e.target.value })} placeholder="Arrive after 3pm. Lockbox code 1234 to the right of the front door." /></div>
-              <div className="space-y-1.5"><Label>Check-out instructions</Label><Textarea rows={4} value={property.checkOut} onChange={e => update({ checkOut: e.target.value })} placeholder="Leave keys in the lockbox by 11am." /></div>
-            </CardContent></Card>
-            <ListEditor title="Appliance instructions" items={property.appliances || []} onChange={(appliances) => update({ appliances })}
-              fields={[{key:'title',label:'Appliance',placeholder:'Coffee machine'},{key:'instructions',label:'How to use',placeholder:'Add water, press the green button…',textarea:true}]} />
-          </TabsContent>
-
-          <TabsContent value="rules" className="space-y-4">
-            <Card><CardContent className="p-6 space-y-4">
-              <div className="space-y-1.5"><Label>House rules</Label><Textarea rows={4} value={property.houseRules} onChange={e => update({ houseRules: e.target.value })} placeholder="No smoking, no parties, quiet hours after 10pm." /></div>
-              <div className="space-y-1.5"><Label>Parking instructions</Label><Textarea rows={4} value={property.parking} onChange={e => update({ parking: e.target.value })} placeholder="Free parking in front of the house. Spot #4." /></div>
-            </CardContent></Card>
-          </TabsContent>
-
-          <TabsContent value="recs" className="space-y-4">
-            {REC_CATEGORIES.map(cat => (
-              <ListEditor key={cat.key}
-                title={`${cat.icon} ${cat.label}`}
-                items={property.recommendations?.[cat.key] || []}
-                onChange={(items) => update({ recommendations: { ...property.recommendations, [cat.key]: items } })}
-                fields={[
-                  { key:'name', label:'Name', placeholder:'La Trattoria' },
-                  { key:'description', label:'Why guests should go', placeholder:'Best handmade pasta in town', textarea:true },
-                  { key:'address', label:'Address (optional)', placeholder:'Via Roma 12' },
-                  { key:'link', label:'Link (optional)', placeholder:'https://…' },
-                ]} />
-            ))}
-          </TabsContent>
-
-          <TabsContent value="faq" className="space-y-4">
-            <ListEditor title="FAQ" items={property.faq || []} onChange={(faq) => update({ faq })}
-              fields={[{key:'q',label:'Question',placeholder:'Is there an iron?'},{key:'a',label:'Answer',placeholder:'Yes, in the closet under the stairs.',textarea:true}]} />
-            <ListEditor title="Emergency contacts" items={property.emergencyContacts || []} onChange={(emergencyContacts) => update({ emergencyContacts })}
-              fields={[{key:'name',label:'Label',placeholder:'Host (24/7)'},{key:'phone',label:'Phone',placeholder:'+34 600 000 000'}]} />
-          </TabsContent>
-
-          <TabsContent value="analytics" className="space-y-4">
-            <AnalyticsView data={analytics} />
-          </TabsContent>
-        </Tabs>
+              <p className="text-[11px] text-muted-foreground text-center mt-3 px-4">Save to refresh preview with the latest content.</p>
+            </div>
+          </aside>
+        </div>
       </div>
+
+      {/* Floating AI Test button */}
+      <motion.button
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        whileHover={{ scale: 1.05 }}
+        whileTap={{ scale: 0.95 }}
+        onClick={() => setAiTestOpen(true)}
+        className="fixed bottom-6 right-6 z-40 h-14 w-14 rounded-full bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900 shadow-2xl flex items-center justify-center group"
+      >
+        <Sparkles className="h-5 w-5 group-hover:rotate-12 transition-transform" />
+        <span className="absolute right-full mr-3 whitespace-nowrap bg-foreground text-background text-xs font-medium px-3 py-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">Test AI concierge</span>
+      </motion.button>
+
+      {/* Dialogs */}
+      <Dialog open={showQR} onOpenChange={setShowQR}>
+        <DialogContent className="sm:max-w-sm rounded-3xl">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl">Guest QR</DialogTitle>
+            <DialogDescription>Print and place inside the property.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-4 py-2">
+            <div className="bg-white p-6 rounded-2xl"><QRCode value={guestUrl} size={200} /></div>
+            <div className="w-full">
+              <Label className="text-xs">Guest link</Label>
+              <div className="flex gap-2 mt-1">
+                <Input readOnly value={guestUrl} className="text-xs rounded-xl" />
+                <Button size="icon" variant="outline" className="rounded-xl" onClick={() => { navigator.clipboard.writeText(guestUrl); toast.success('Copied!') }}><Copy className="h-4 w-4" /></Button>
+              </div>
+            </div>
+            <div className="flex gap-2 w-full">
+              <Button variant="outline" className="flex-1 rounded-full" onClick={() => window.open(guestUrl, '_blank')}><ExternalLink className="h-4 w-4 mr-2" />Open</Button>
+              <Button className="flex-1 rounded-full" onClick={() => printQR(guestUrl, property.name)}><QrCode className="h-4 w-4 mr-2" />Print</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <FullPreviewDialog open={showFullPreview} onClose={() => setShowFullPreview(false)} url={`/g/${propertyId}`} key2={previewKey} />
+
+      <AITestSheet open={aiTestOpen} onClose={() => setAiTestOpen(false)} propertyId={propertyId} propertyName={property.name} />
     </div>
   )
 }
 
-/* ---------------- Photos Editor (URL or base64 upload) ---------------- */
+/* ---------------- Editor Tabs ---------------- */
+function OverviewTab({ property, update }) {
+  const [geocoding, setGeocoding] = useState(false)
+
+  const detectLocation = async () => {
+    const q = [property.location?.address, property.location?.city, property.location?.country].filter(Boolean).join(', ')
+    if (!q) return toast.error('Enter at least a city first')
+    setGeocoding(true)
+    try {
+      const geo = await api(`geocode?q=${encodeURIComponent(q)}`)
+      update({ location: { ...property.location, lat: geo.lat, lng: geo.lng } })
+      toast.success('Location detected')
+    } catch (e) { toast.error('Could not find that address') }
+    finally { setGeocoding(false) }
+  }
+
+  const located = property.location?.lat && property.location?.lng
+
+  return (
+    <Card className="rounded-3xl border-0 luxe-shadow">
+      <CardContent className="p-6 md:p-8 space-y-5">
+        <div className="space-y-1.5">
+          <Label>Property name</Label>
+          <Input value={property.name} onChange={e => update({ name: e.target.value })} className="rounded-xl text-lg font-medium" />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Description</Label>
+          <Textarea rows={4} value={property.description} onChange={e => update({ description: e.target.value })} placeholder="Cozy 2BR villa with sea view…" className="rounded-xl" />
+        </div>
+        <Separator />
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <Label className="text-base">Location</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">Coordinates auto-detected for maps & weather</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={detectLocation} disabled={geocoding} className="rounded-full">
+              {geocoding ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Search className="h-3.5 w-3.5 mr-1.5" />}
+              Detect
+            </Button>
+          </div>
+          <div className="grid md:grid-cols-2 gap-3">
+            <div className="space-y-1.5"><Label className="text-xs">Address</Label><Input value={property.location?.address || ''} onChange={e => update({ location: { ...property.location, address: e.target.value, lat: null, lng: null } })} placeholder="Calle Marina 14" className="rounded-xl" /></div>
+            <div className="space-y-1.5"><Label className="text-xs">City</Label><Input value={property.location?.city || ''} onChange={e => update({ location: { ...property.location, city: e.target.value, lat: null, lng: null } })} placeholder="Marbella" className="rounded-xl" /></div>
+            <div className="space-y-1.5 md:col-span-2"><Label className="text-xs">Country</Label><Input value={property.location?.country || ''} onChange={e => update({ location: { ...property.location, country: e.target.value, lat: null, lng: null } })} placeholder="Spain" className="rounded-xl" /></div>
+          </div>
+          {located && (
+            <div className="mt-3 inline-flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-1.5 rounded-full">
+              <MapPin className="h-3 w-3" /> Located: {property.location.lat.toFixed(4)}, {property.location.lng.toFixed(4)}
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function StayTab({ property, update }) {
+  return (
+    <div className="space-y-4">
+      <Card className="rounded-3xl border-0 luxe-shadow">
+        <CardContent className="p-6 md:p-8 space-y-5">
+          <div>
+            <Label className="text-base">WiFi</Label>
+            <p className="text-xs text-muted-foreground mb-3">Guests will see a one-tap copy button</p>
+            <div className="grid md:grid-cols-2 gap-3">
+              <div className="space-y-1.5"><Label className="text-xs">Network (SSID)</Label><Input value={property.wifi?.ssid || ''} onChange={e => update({ wifi: { ...property.wifi, ssid: e.target.value } })} className="rounded-xl" /></div>
+              <div className="space-y-1.5"><Label className="text-xs">Password</Label><Input value={property.wifi?.password || ''} onChange={e => update({ wifi: { ...property.wifi, password: e.target.value } })} className="rounded-xl" /></div>
+            </div>
+          </div>
+          <Separator />
+          <div className="space-y-1.5"><Label>Check-in instructions</Label><Textarea rows={4} value={property.checkIn} onChange={e => update({ checkIn: e.target.value })} placeholder="Arrive after 3pm. Lockbox code 1234 to the right of the front door." className="rounded-xl" /></div>
+          <div className="space-y-1.5"><Label>Check-out instructions</Label><Textarea rows={4} value={property.checkOut} onChange={e => update({ checkOut: e.target.value })} placeholder="Leave keys in the lockbox by 11am." className="rounded-xl" /></div>
+        </CardContent>
+      </Card>
+      <ListEditor title="Appliance instructions" items={property.appliances || []} onChange={(appliances) => update({ appliances })}
+        fields={[{ key: 'title', label: 'Appliance', placeholder: 'Coffee machine' }, { key: 'instructions', label: 'How to use', placeholder: 'Add water, press the green button…', textarea: true }]} />
+    </div>
+  )
+}
+
+function RulesTab({ property, update }) {
+  return (
+    <Card className="rounded-3xl border-0 luxe-shadow">
+      <CardContent className="p-6 md:p-8 space-y-5">
+        <div className="space-y-1.5"><Label>House rules</Label><Textarea rows={5} value={property.houseRules} onChange={e => update({ houseRules: e.target.value })} placeholder="No smoking, no parties, quiet hours after 10pm." className="rounded-xl" /></div>
+        <div className="space-y-1.5"><Label>Parking instructions</Label><Textarea rows={5} value={property.parking} onChange={e => update({ parking: e.target.value })} placeholder="Free parking in front of the house. Spot #4." className="rounded-xl" /></div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function FAQTab({ property, update }) {
+  return (
+    <div className="space-y-4">
+      <ListEditor title="FAQ" items={property.faq || []} onChange={(faq) => update({ faq })}
+        fields={[{ key: 'q', label: 'Question', placeholder: 'Is there an iron?' }, { key: 'a', label: 'Answer', placeholder: 'Yes, in the closet under the stairs.', textarea: true }]} />
+      <ListEditor title="Emergency contacts" items={property.emergencyContacts || []} onChange={(emergencyContacts) => update({ emergencyContacts })}
+        fields={[{ key: 'name', label: 'Label', placeholder: 'Host (24/7)' }, { key: 'phone', label: 'Phone', placeholder: '+34 600 000 000' }]} />
+    </div>
+  )
+}
+
+/* ---------------- Recommendations Tab ---------------- */
+function RecsTab({ token, propertyId, property, update }) {
+  const [activeCat, setActiveCat] = useState('restaurants')
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiCat, setAiCat] = useState(null)
+  const recs = property.recommendations || {}
+  const items = recs[activeCat] || []
+
+  const updateItems = (newItems) => {
+    update({ recommendations: { ...recs, [activeCat]: newItems } })
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Category pills */}
+      <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-2 -mx-4 px-4">
+        {REC_CATEGORIES.map(cat => {
+          const Icon = cat.icon
+          const count = (recs[cat.key] || []).length
+          const active = activeCat === cat.key
+          return (
+            <button key={cat.key} onClick={() => setActiveCat(cat.key)}
+              className={`flex items-center gap-2 whitespace-nowrap px-4 py-2.5 rounded-full text-sm font-medium transition-all ${active ? 'bg-primary text-primary-foreground shadow-md' : 'bg-secondary hover:bg-accent text-foreground'}`}>
+              <Icon className="h-4 w-4" />{cat.label}
+              {count > 0 && <span className={`text-[11px] px-1.5 rounded-full ${active ? 'bg-primary-foreground/20' : 'bg-foreground/10'}`}>{count}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      <Card className="rounded-3xl border-0 luxe-shadow">
+        <CardContent className="p-6 md:p-8">
+          <div className="flex items-center justify-between mb-5">
+            <div>
+              <h3 className="font-display text-2xl tracking-tight">{REC_CATEGORIES.find(c => c.key === activeCat)?.label}</h3>
+              <p className="text-sm text-muted-foreground mt-1">{REC_CATEGORIES.find(c => c.key === activeCat)?.hint}</p>
+            </div>
+            <div className="flex gap-2">
+              {AI_SUGGESTIBLE.includes(activeCat) && (
+                <Button size="sm" variant="outline" onClick={() => { setAiCat(activeCat); setAiOpen(true) }} className="rounded-full">
+                  <Wand2 className="h-3.5 w-3.5 mr-1.5" />AI suggest
+                </Button>
+              )}
+              <Button size="sm" onClick={() => updateItems([...(items || []), { name: '', description: '', address: '', rating: 4.5, image: '', link: '' }])} className="rounded-full">
+                <Plus className="h-3.5 w-3.5 mr-1.5" />Add
+              </Button>
+            </div>
+          </div>
+
+          {items.length === 0 ? (
+            <div className="text-center py-12 rounded-2xl bg-muted/40">
+              <div className="h-14 w-14 mx-auto rounded-2xl bg-secondary flex items-center justify-center mb-3">
+                <Sparkles className="h-6 w-6 text-muted-foreground" />
+              </div>
+              <h4 className="font-medium">Empty for now</h4>
+              <p className="text-sm text-muted-foreground mt-1">Add picks manually or let AI generate them.</p>
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-2 gap-4">
+              {items.map((it, i) => (
+                <RecCardEditor key={i} item={it} onChange={(patch) => updateItems(items.map((x, idx) => idx === i ? { ...x, ...patch } : x))} onRemove={() => updateItems(items.filter((_, idx) => idx !== i))} />
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <AISuggestDialog
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        token={token}
+        propertyId={propertyId}
+        category={aiCat}
+        existing={(recs[aiCat] || []).map(r => r.name)}
+        onAdd={(picks) => {
+          const merged = [...(recs[aiCat] || []), ...picks]
+          update({ recommendations: { ...recs, [aiCat]: merged } })
+          setAiOpen(false)
+          toast.success(`Added ${picks.length} ${aiCat}`)
+        }}
+      />
+    </div>
+  )
+}
+
+function RecCardEditor({ item, onChange, onRemove }) {
+  const [open, setOpen] = useState(!item.name)
+  const rating = parseFloat(item.rating || 4.5)
+  return (
+    <motion.div layout className="rounded-2xl border bg-card overflow-hidden hover:luxe-shadow transition-shadow">
+      {item.image ? (
+        <div className="aspect-[16/9] bg-muted relative">
+          <img src={item.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <button onClick={onRemove} className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/40 backdrop-blur text-white flex items-center justify-center hover:bg-black/60"><Trash2 className="h-4 w-4" /></button>
+          {item.rating && (
+            <div className="absolute bottom-2 left-2 flex items-center gap-1 bg-black/50 backdrop-blur text-white text-xs px-2 py-1 rounded-full">
+              <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{rating.toFixed(1)}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="aspect-[16/9] bg-gradient-to-br from-zinc-100 to-zinc-200 dark:from-zinc-800 dark:to-zinc-900 flex items-center justify-center relative">
+          <ImageIcon className="h-8 w-8 text-muted-foreground" />
+          <button onClick={onRemove} className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/40 backdrop-blur text-white flex items-center justify-center"><Trash2 className="h-4 w-4" /></button>
+        </div>
+      )}
+      <div className="p-4 space-y-2">
+        {open ? (
+          <div className="space-y-2">
+            <Input value={item.name || ''} onChange={e => onChange({ name: e.target.value })} placeholder="Name" className="rounded-xl font-medium" />
+            <Textarea rows={2} value={item.description || ''} onChange={e => onChange({ description: e.target.value })} placeholder="Why guests should go" className="rounded-xl" />
+            <div className="grid grid-cols-2 gap-2">
+              <Input value={item.address || ''} onChange={e => onChange({ address: e.target.value })} placeholder="Address" className="rounded-xl" />
+              <div className="flex items-center gap-2">
+                <Star className="h-4 w-4 text-yellow-500 fill-yellow-500 shrink-0" />
+                <Input type="number" step="0.1" min="0" max="5" value={item.rating ?? ''} onChange={e => onChange({ rating: parseFloat(e.target.value) || 0 })} placeholder="4.5" className="rounded-xl" />
+              </div>
+            </div>
+            <Input value={item.image || ''} onChange={e => onChange({ image: e.target.value })} placeholder="Image URL (optional)" className="rounded-xl text-xs" />
+            <Input value={item.link || ''} onChange={e => onChange({ link: e.target.value })} placeholder="Website link (optional)" className="rounded-xl text-xs" />
+            <Button size="sm" variant="ghost" onClick={() => setOpen(false)} className="rounded-full w-full">Done</Button>
+          </div>
+        ) : (
+          <div onClick={() => setOpen(true)} className="cursor-pointer">
+            <div className="flex items-start justify-between gap-2">
+              <div className="font-semibold">{item.name || 'Untitled'}</div>
+              {!item.image && item.rating && (
+                <div className="flex items-center gap-1 text-xs">
+                  <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{rating.toFixed(1)}
+                </div>
+              )}
+            </div>
+            {item.description && <p className="text-sm text-muted-foreground line-clamp-2 mt-1">{item.description}</p>}
+            {item.address && (
+              <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((item.name || '') + ' ' + item.address)}`} target="_blank" rel="noopener" onClick={e => e.stopPropagation()} className="text-xs text-muted-foreground flex items-center gap-1 mt-2 hover:underline">
+                <MapPin className="h-3 w-3" />{item.address}
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+    </motion.div>
+  )
+}
+
+function AISuggestDialog({ open, onClose, token, propertyId, category, existing, onAdd }) {
+  const [loading, setLoading] = useState(false)
+  const [items, setItems] = useState([])
+  const [selected, setSelected] = useState(new Set())
+
+  useEffect(() => {
+    if (!open) { setItems([]); setSelected(new Set()); return }
+    setLoading(true)
+    api(`properties/${propertyId}/ai-suggest`, { method: 'POST', token, body: { category, count: 6 } })
+      .then(({ suggestions }) => {
+        setItems(suggestions || [])
+        setSelected(new Set(suggestions.map((_, i) => i)))
+      })
+      .catch(e => toast.error(e.message))
+      .finally(() => setLoading(false))
+  }, [open])
+
+  const toggle = (i) => {
+    const next = new Set(selected)
+    next.has(i) ? next.delete(i) : next.add(i)
+    setSelected(next)
+  }
+
+  const apply = () => {
+    const picks = items.filter((_, i) => selected.has(i))
+    onAdd(picks)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-2xl rounded-3xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl flex items-center gap-2"><Wand2 className="h-5 w-5" />AI suggestions</DialogTitle>
+          <DialogDescription>GPT-5 picks {category} based on your property's location. Pick what you like.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 mt-2">
+          {loading ? (
+            <div className="py-12 text-center text-muted-foreground">
+              <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />Thinking up the best spots…
+            </div>
+          ) : items.length === 0 ? (
+            <div className="py-8 text-center text-muted-foreground">No suggestions returned. Try saving with a more specific city.</div>
+          ) : (
+            items.map((it, i) => (
+              <button key={i} onClick={() => toggle(i)} className={`w-full text-left p-4 rounded-2xl border-2 transition ${selected.has(i) ? 'border-primary bg-primary/5' : 'border-border bg-card hover:border-foreground/20'}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <div className="font-semibold">{it.name}</div>
+                      {it.rating && (
+                        <div className="flex items-center gap-0.5 text-xs">
+                          <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />{Number(it.rating).toFixed(1)}
+                        </div>
+                      )}
+                    </div>
+                    {it.description && <p className="text-sm text-muted-foreground mt-1">{it.description}</p>}
+                    {it.address && <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1"><MapPin className="h-3 w-3" />{it.address}</p>}
+                  </div>
+                  <div className={`h-6 w-6 rounded-full border-2 flex items-center justify-center shrink-0 ${selected.has(i) ? 'bg-primary border-primary' : 'border-border'}`}>
+                    {selected.has(i) && <svg className="h-3 w-3 text-primary-foreground" viewBox="0 0 12 12"><path fill="currentColor" d="M4.5 8.5L2 6l-1 1 3.5 3.5L11 4 10 3z" /></svg>}
+                  </div>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+        {items.length > 0 && (
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={onClose} className="rounded-full">Cancel</Button>
+            <Button onClick={apply} disabled={selected.size === 0} className="rounded-full">Add {selected.size} {selected.size === 1 ? 'pick' : 'picks'}</Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ---------------- Photos Editor ---------------- */
 function PhotosEditor({ photos, onChange }) {
   const [url, setUrl] = useState('')
   const fileRef = useRef()
@@ -567,7 +982,6 @@ function PhotosEditor({ photos, onChange }) {
     if (!file) return
     const reader = new FileReader()
     reader.onload = () => {
-      // resize to keep payload small
       const img = new window.Image()
       img.onload = () => {
         const canvas = document.createElement('canvas')
@@ -586,30 +1000,47 @@ function PhotosEditor({ photos, onChange }) {
     reader.readAsDataURL(file)
   }
 
+  const movePhoto = (idx, dir) => {
+    const newIdx = idx + dir
+    if (newIdx < 0 || newIdx >= photos.length) return
+    const next = [...photos]
+    const [m] = next.splice(idx, 1)
+    next.splice(newIdx, 0, m)
+    onChange(next)
+  }
+
   return (
-    <Card><CardContent className="p-6 space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-        {(photos || []).map((src, i) => (
-          <div key={i} className="relative group rounded-xl overflow-hidden aspect-square bg-muted">
-            <img src={src} className="h-full w-full object-cover" alt="" />
-            <button onClick={() => onChange(photos.filter((_, idx) => idx !== i))} className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        ))}
-        <button onClick={() => fileRef.current?.click()} className="aspect-square rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-muted-foreground hover:bg-accent transition">
-          <Plus className="h-6 w-6 mb-1" />
-          <span className="text-xs">Upload photo</span>
-        </button>
-      </div>
-      <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => handleFile(e.target.files?.[0])} />
-      <Separator />
-      <div className="flex gap-2">
-        <Input value={url} onChange={e => setUrl(e.target.value)} placeholder="…or paste an image URL" />
-        <Button onClick={addUrl} variant="outline">Add</Button>
-      </div>
-      <p className="text-xs text-muted-foreground">Tip: the first photo is the hero image guests see first.</p>
-    </CardContent></Card>
+    <Card className="rounded-3xl border-0 luxe-shadow">
+      <CardContent className="p-6 md:p-8 space-y-5">
+        <div>
+          <Label className="text-base">Photos</Label>
+          <p className="text-xs text-muted-foreground">First photo becomes the hero image</p>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          {(photos || []).map((src, i) => (
+            <motion.div layout key={i} className="relative group rounded-2xl overflow-hidden aspect-square bg-muted">
+              <img src={src} className="h-full w-full object-cover" alt="" />
+              {i === 0 && <div className="absolute top-2 left-2 bg-foreground text-background text-[10px] font-medium px-2 py-0.5 rounded-full">Hero</div>}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-2 gap-1">
+                <button onClick={() => movePhoto(i, -1)} disabled={i === 0} className="bg-white/20 backdrop-blur rounded-full p-1.5 text-white disabled:opacity-30"><ArrowLeft className="h-3 w-3" /></button>
+                <button onClick={() => movePhoto(i, 1)} disabled={i === photos.length - 1} className="bg-white/20 backdrop-blur rounded-full p-1.5 text-white disabled:opacity-30"><ArrowRight className="h-3 w-3" /></button>
+                <button onClick={() => onChange(photos.filter((_, idx) => idx !== i))} className="ml-auto bg-white/20 backdrop-blur rounded-full p-1.5 text-white"><Trash2 className="h-3 w-3" /></button>
+              </div>
+            </motion.div>
+          ))}
+          <button onClick={() => fileRef.current?.click()} className="aspect-square rounded-2xl border-2 border-dashed flex flex-col items-center justify-center text-muted-foreground hover:bg-accent transition">
+            <Plus className="h-6 w-6 mb-1" />
+            <span className="text-xs">Upload photo</span>
+          </button>
+        </div>
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => handleFile(e.target.files?.[0])} />
+        <Separator />
+        <div className="flex gap-2">
+          <Input value={url} onChange={e => setUrl(e.target.value)} placeholder="…or paste an image URL" className="rounded-xl" />
+          <Button onClick={addUrl} variant="outline" className="rounded-full">Add</Button>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -620,77 +1051,206 @@ function ListEditor({ title, items, onChange, fields }) {
   const remove = (i) => onChange(items.filter((_, idx) => idx !== i))
 
   return (
-    <Card>
+    <Card className="rounded-3xl border-0 luxe-shadow">
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">{title}</CardTitle>
-        <Button size="sm" variant="outline" onClick={add}><Plus className="h-3.5 w-3.5 mr-1.5" />Add</Button>
+        <CardTitle className="font-display text-xl">{title}</CardTitle>
+        <Button size="sm" variant="outline" onClick={add} className="rounded-full"><Plus className="h-3.5 w-3.5 mr-1.5" />Add</Button>
       </CardHeader>
       <CardContent className="space-y-3">
         {(items || []).length === 0 && <p className="text-sm text-muted-foreground">Nothing here yet.</p>}
-        {(items || []).map((it, i) => (
-          <div key={i} className="grid gap-2 p-3 rounded-xl bg-muted/40 relative">
-            <button onClick={() => remove(i)} className="absolute top-2 right-2 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
-            {fields.map(f => (
-              <div key={f.key} className="space-y-1">
-                <Label className="text-xs">{f.label}</Label>
-                {f.textarea
-                  ? <Textarea rows={2} value={it[f.key] || ''} onChange={e => update(i, { [f.key]: e.target.value })} placeholder={f.placeholder} />
-                  : <Input value={it[f.key] || ''} onChange={e => update(i, { [f.key]: e.target.value })} placeholder={f.placeholder} />
-                }
-              </div>
-            ))}
-          </div>
-        ))}
+        <AnimatePresence>
+          {(items || []).map((it, i) => (
+            <motion.div layout key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+              className="grid gap-2 p-4 rounded-2xl bg-muted/40 relative">
+              <button onClick={() => remove(i)} className="absolute top-2 right-2 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+              {fields.map(f => (
+                <div key={f.key} className="space-y-1">
+                  <Label className="text-xs">{f.label}</Label>
+                  {f.textarea
+                    ? <Textarea rows={2} value={it[f.key] || ''} onChange={e => update(i, { [f.key]: e.target.value })} placeholder={f.placeholder} className="rounded-xl" />
+                    : <Input value={it[f.key] || ''} onChange={e => update(i, { [f.key]: e.target.value })} placeholder={f.placeholder} className="rounded-xl" />}
+                </div>
+              ))}
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </CardContent>
     </Card>
   )
 }
 
-/* ---------------- Analytics ---------------- */
+/* ---------------- Premium Analytics ---------------- */
 function AnalyticsView({ data }) {
-  if (!data) return <Card><CardContent className="p-8 text-muted-foreground">Loading analytics…</CardContent></Card>
+  if (!data) return (
+    <Card className="rounded-3xl border-0 luxe-shadow">
+      <CardContent className="p-12 text-center text-muted-foreground">
+        <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />Loading insights…
+      </CardContent>
+    </Card>
+  )
   const counts = data.counts || {}
   const last7 = data.last7Days || {}
   const max = Math.max(1, ...Object.values(last7))
+  const stats = [
+    { label: 'QR scans', value: counts.scan || 0, icon: QrCode, gradient: 'from-blue-500 to-cyan-400' },
+    { label: 'AI questions', value: counts.concierge_query || 0, icon: Sparkles, gradient: 'from-violet-500 to-fuchsia-400' },
+    { label: 'WiFi copies', value: counts.wifi_copy || 0, icon: Wifi, gradient: 'from-emerald-500 to-teal-400' },
+    { label: 'Total events', value: data.totalEvents || 0, icon: BarChart3, gradient: 'from-orange-500 to-amber-400' },
+  ]
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { label: 'QR scans', value: counts.scan || 0, icon: QrCode },
-          { label: 'AI questions', value: counts.concierge_query || 0, icon: Sparkles },
-          { label: 'WiFi copies', value: counts.wifi_copy || 0, icon: Wifi },
-          { label: 'Total events', value: data.totalEvents || 0, icon: BarChart3 },
-        ].map((s, i) => (
-          <Card key={i}><CardContent className="p-5">
-            <s.icon className="h-4 w-4 text-muted-foreground" />
-            <div className="text-3xl font-semibold mt-2">{s.value}</div>
-            <div className="text-xs text-muted-foreground">{s.label}</div>
-          </CardContent></Card>
+        {stats.map((s, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+            <Card className="rounded-2xl border-0 luxe-shadow overflow-hidden relative">
+              <div className={`absolute -top-8 -right-8 h-24 w-24 rounded-full bg-gradient-to-br ${s.gradient} opacity-20 blur-2xl`} />
+              <CardContent className="p-5 relative">
+                <div className={`h-9 w-9 rounded-xl bg-gradient-to-br ${s.gradient} flex items-center justify-center text-white shadow-md mb-3`}>
+                  <s.icon className="h-4 w-4" />
+                </div>
+                <div className="font-display text-3xl font-semibold">{s.value}</div>
+                <div className="text-xs text-muted-foreground mt-0.5">{s.label}</div>
+              </CardContent>
+            </Card>
+          </motion.div>
         ))}
       </div>
-      <Card><CardHeader><CardTitle className="text-base">Scans last 7 days</CardTitle></CardHeader>
+
+      <Card className="rounded-3xl border-0 luxe-shadow">
+        <CardHeader>
+          <CardTitle className="font-display text-xl">Scans, last 7 days</CardTitle>
+          <CardDescription>How many guests opened the digital concierge each day</CardDescription>
+        </CardHeader>
         <CardContent>
-          <div className="flex items-end gap-2 h-40">
-            {Object.entries(last7).map(([day, v]) => (
-              <div key={day} className="flex-1 flex flex-col items-center gap-2">
-                <div className="w-full bg-primary/80 rounded-t-md transition-all" style={{ height: `${(v / max) * 100}%`, minHeight: 4 }} />
-                <div className="text-[10px] text-muted-foreground">{day.slice(5)}</div>
+          <div className="flex items-end gap-2 h-44">
+            {Object.entries(last7).map(([day, v], i) => (
+              <motion.div key={day} initial={{ height: 0 }} animate={{ height: 'auto' }} transition={{ delay: i * 0.06 }} className="flex-1 flex flex-col items-center gap-2">
                 <div className="text-xs font-medium">{v}</div>
-              </div>
+                <div className="w-full bg-gradient-to-t from-primary/80 to-primary/40 rounded-t-lg transition-all min-h-[4px]" style={{ height: `${(v / max) * 100}%` }} />
+                <div className="text-[10px] text-muted-foreground">{day.slice(5)}</div>
+              </motion.div>
             ))}
           </div>
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-3xl border-0 luxe-shadow">
+        <CardHeader>
+          <CardTitle className="font-display text-xl flex items-center gap-2"><Sparkles className="h-4 w-4" />Top guest questions</CardTitle>
+          <CardDescription>Recent things guests asked your AI concierge</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {(data.topQuestions || []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">No AI conversations yet. Once guests start chatting, you'll see what they ask here.</p>
+          ) : (
+            <div className="space-y-2">
+              {data.topQuestions.map((q, i) => (
+                <div key={i} className="flex items-start gap-3 p-3 rounded-2xl bg-muted/40">
+                  <div className="h-8 w-8 rounded-full bg-secondary flex items-center justify-center text-xs font-semibold shrink-0">{i + 1}</div>
+                  <div className="min-w-0">
+                    <p className="text-sm">{q.q}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{new Date(q.at).toLocaleString()}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
   )
 }
 
+/* ---------------- Full Phone Preview Modal ---------------- */
+function FullPreviewDialog({ open, onClose, url, key2 }) {
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md p-0 rounded-3xl overflow-hidden bg-transparent border-0 shadow-none">
+        <DialogTitle className="sr-only">Guest preview</DialogTitle>
+        <div className="flex items-center justify-center p-6">
+          <div className="phone-frame">
+            <div className="phone-screen">
+              <iframe key={key2} src={url} className="w-full h-full border-0" title="Preview" />
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ---------------- AI Concierge Test (Host) ---------------- */
+function AITestSheet({ open, onClose, propertyId, propertyName }) {
+  const [messages, setMessages] = useState([])
+  const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(false)
+  const sessionId = useMemo(() => `host-test-${propertyId}-${Date.now()}`, [propertyId, open])
+  const ref = useRef()
+
+  useEffect(() => {
+    if (open && messages.length === 0) {
+      setMessages([{ role: 'assistant', content: `Hi — I'm the AI concierge for ${propertyName}. Ask me anything you'd expect a guest to ask.` }])
+    }
+  }, [open])
+
+  useEffect(() => { setTimeout(() => ref.current?.scrollTo({ top: 9e9, behavior: 'smooth' }), 50) }, [messages, loading])
+
+  const send = async () => {
+    if (!input.trim() || loading) return
+    const u = input.trim(); setInput(''); setLoading(true)
+    setMessages(m => [...m, { role: 'user', content: u }])
+    try {
+      const { answer } = await api(`public/properties/${propertyId}/concierge`, { method: 'POST', body: { sessionId, message: u } })
+      setMessages(m => [...m, { role: 'assistant', content: answer }])
+    } catch { setMessages(m => [...m, { role: 'assistant', content: 'AI is offline.' }]) }
+    finally { setLoading(false) }
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="right" className="sm:max-w-md p-0 flex flex-col">
+        <SheetHeader className="px-5 pt-5 pb-3 text-left border-b">
+          <SheetTitle className="flex items-center gap-2 font-display"><Sparkles className="h-4 w-4" />Test your AI concierge</SheetTitle>
+          <p className="text-xs text-muted-foreground">This is exactly what your guests will experience.</p>
+        </SheetHeader>
+        <div ref={ref} className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+          {messages.map((m, i) => (
+            <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${m.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{m.content}</div>
+            </div>
+          ))}
+          {loading && (
+            <div className="flex justify-start">
+              <div className="bg-muted rounded-2xl px-4 py-2.5">
+                <span className="inline-flex gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-foreground/50 animate-bounce" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-foreground/50 animate-bounce" style={{ animationDelay: '120ms' }} />
+                  <span className="h-1.5 w-1.5 rounded-full bg-foreground/50 animate-bounce" style={{ animationDelay: '240ms' }} />
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="border-t p-3 flex gap-2">
+          <Input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder="Ask as a guest…" disabled={loading} className="rounded-full" />
+          <Button onClick={send} disabled={loading || !input.trim()} size="icon" className="rounded-full"><Send className="h-4 w-4" /></Button>
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
 /* ---------------- Root App ---------------- */
 function App() {
   const auth = useAuth()
-  const [authMode, setAuthMode] = useState(null) // 'login' | 'register' | null
+  const [authMode, setAuthMode] = useState(null)
 
-  if (auth.loading) return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Loading…</div>
+  if (auth.loading) return (
+    <div className="min-h-screen flex items-center justify-center">
+      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+    </div>
+  )
 
   if (auth.user) return <Dashboard user={auth.user} token={auth.token} onLogout={auth.logout} />
 
