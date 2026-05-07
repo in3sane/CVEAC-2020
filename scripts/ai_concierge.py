@@ -71,8 +71,8 @@ async def run_suggest(api_key, data):
     location = data.get('location', '').strip()
     existing = data.get('existing', [])
     count = int(data.get('count', 6))
-    # Default to gpt-5-mini for suggestions: 5-10x faster than gpt-5, plenty of quality for local picks
-    model = data.get('model', 'gpt-5-mini')
+    model = data.get('model', 'gpt-4o-mini')
+    fallback_model = 'gpt-5-nano'  # If gpt-4o-mini fails, try gpt-5-nano
     session_id = f"suggest-{category}"
 
     log(f'Suggesting {count} {category} near "{location}" using {model}; existing={len(existing)}')
@@ -85,7 +85,7 @@ async def run_suggest(api_key, data):
 
     category_hints = {
         'restaurants': 'authentic local restaurants, taverns (konobas), bistros — prefer family-run and locally beloved over tourist traps',
-        'beaches': 'best swimming beaches, lakes, river spots — sandy, pebbled, or hidden coves',
+        'beaches': 'best swimming beaches, lakes, river spots — sandy, pebbled, or hidden coves. For inland locations, include nearby lakes (e.g. Sabljaci) and famous beach towns within 1-2 hours drive',
         'bars': 'characterful bars, wine bars, craft beer pubs, cocktail spots, cafés that serve drinks in the evening',
         'attractions': 'top sights, castles, museums, viewpoints, natural landmarks (caves, canyons, lakes), historic sites',
         'activities': 'outdoor activities, hikes, water sports, bike routes, guided tours, family-friendly experiences',
@@ -98,7 +98,7 @@ async def run_suggest(api_key, data):
     system = (
         f"You are a deeply knowledgeable local travel expert. "
         f"For the given location, recommend {hint}. "
-        f"IMPORTANT: If the location is a small town/village with few options, expand naturally to nearby villages and the surrounding region (within ~30 km). Always return at least 4 useful options. "
+        f"IMPORTANT: If the location is a small town/village with few options, expand naturally to nearby villages and the surrounding region (within ~30 km, or further for beaches). Always return at least 4 useful options. "
         f"Use real, currently-existing places that you know about. If unsure of exact details, infer the most likely real spot and keep address conservative. "
         f"Output ONLY a valid JSON array (no markdown, no commentary, no preamble). "
         f"Each object has keys: "
@@ -119,12 +119,35 @@ async def run_suggest(api_key, data):
     )
 
     log('System prompt length:', len(system))
-    log('User prompt:', user[:200])
 
-    chat = LlmChat(api_key=api_key, session_id=session_id, system_message=system).with_model('openai', model)
-    resp = await chat.send_message(UserMessage(text=user))
-    text = str(resp)
-    log('Raw AI response (first 500 chars):', text[:500])
+    # Try with retries + fallback model
+    text = None
+    last_err = None
+    attempts = [
+        (model, 1),       # primary
+        (model, 3),       # primary, after 2s
+        (fallback_model, 1),  # fallback
+    ]
+    for try_model, delay in attempts:
+        if delay > 1:
+            await asyncio.sleep(delay)
+        try:
+            log(f'Calling {try_model} (delay {delay}s before)…')
+            chat = LlmChat(api_key=api_key, session_id=session_id + '-' + try_model, system_message=system).with_model('openai', try_model)
+            resp = await chat.send_message(UserMessage(text=user))
+            text = str(resp)
+            log('Got response from', try_model, '— length', len(text))
+            break
+        except Exception as e:
+            last_err = e
+            log(f'{try_model} failed:', repr(e)[:200])
+            continue
+
+    if text is None:
+        print(json.dumps({"suggestions": [], "error": f"AI service unavailable after retries: {repr(last_err)[:120]}"}))
+        return
+
+    log('Raw AI response (first 400 chars):', text[:400])
 
     parsed = extract_json_array(text) or []
     log(f'Parsed {len(parsed)} suggestions from AI')

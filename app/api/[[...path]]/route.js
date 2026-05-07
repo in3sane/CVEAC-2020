@@ -269,7 +269,7 @@ export async function POST(request, { params }) {
       }
       const existing = (p.recommendations?.[category] || []).map(r => r.name).filter(Boolean);
       const t0 = Date.now();
-      const result = await callPython({ mode: 'suggest', category, location: locationStr, existing, count, model: 'gpt-5-nano' });
+      const result = await callPython({ mode: 'suggest', category, location: locationStr, existing, count, model: 'gpt-4o-mini' });
       console.log('[ai-suggest] took', Date.now() - t0, 'ms, got', (result.suggestions || []).length, 'suggestions');
       if (result.error && (!result.suggestions || result.suggestions.length === 0)) {
         return err('AI could not generate suggestions: ' + result.error, 502);
