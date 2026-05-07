@@ -42,6 +42,45 @@ const PlanCtx = createContext({
 
 export const usePlan = () => useContext(PlanCtx)
 
+/* ---------------- Helpers: guest URL + robust clipboard ---------------- */
+function getGuestUrl(propertyId) {
+  if (!propertyId) return ''
+  const base = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : '')
+  return `${(base || '').replace(/\/$/, '')}/g/${propertyId}`
+}
+
+async function copyToClipboard(text) {
+  if (!text) return false
+  // Modern API — only works on secure contexts (https) and not always inside iframes
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch (e) {
+    // fall through to fallback
+  }
+  // Fallback: temporary textarea + execCommand('copy')
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.top = '0'
+    ta.style.left = '0'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.focus()
+    ta.select()
+    ta.setSelectionRange(0, text.length)
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch (e) {
+    return false
+  }
+}
+
 const HERO_IMAGES = [
   'https://images.pexels.com/photos/31817160/pexels-photo-31817160.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940',
   'https://images.unsplash.com/photo-1613977257365-aaae5a9817ff?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1ODR8MHwxfHNlYXJjaHwzfHxsdXh1cnklMjB2aWxsYXxlbnwwfHx8fDE3NzgxNDcxMDN8MA&ixlib=rb-4.1.0&q=85',
@@ -335,7 +374,7 @@ function LiveDemo() {
                 <Button size="lg" onClick={() => window.open(demoUrl, '_blank')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200 w-full">
                   <ExternalLink className="h-4 w-4 mr-2" />Open demo
                 </Button>
-                <Button size="lg" variant="outline" onClick={() => { navigator.clipboard.writeText(demoUrl); toast.success('Demo link copied') }} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 w-full">
+                <Button size="lg" variant="outline" onClick={() => { copyToClipboard(demoUrl).then(ok => ok ? toast.success('Demo link copied') : toast.error('Could not copy — please copy manually')) }} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 w-full">
                   <Copy className="h-4 w-4 mr-2" />Copy link
                 </Button>
               </div>
@@ -776,7 +815,7 @@ function NewPropertyForm({ onCreate }) {
 function PropertyCard({ property, onEdit, token, onChange }) {
   const [showQR, setShowQR] = useState(false)
   const photo = property.photos?.[0]
-  const guestUrl = typeof window !== 'undefined' ? `${window.location.origin}/g/${property.id}` : ''
+  const guestUrl = getGuestUrl(property.id)
 
   const remove = async (e) => {
     e.stopPropagation()
@@ -825,7 +864,7 @@ function PropertyCard({ property, onEdit, token, onChange }) {
               <Label className="text-xs">Guest link</Label>
               <div className="flex gap-2 mt-1">
                 <Input readOnly value={guestUrl} className="text-xs rounded-xl" />
-                <Button size="icon" variant="outline" className="rounded-xl" onClick={() => { navigator.clipboard.writeText(guestUrl); toast.success('Copied!') }}><Copy className="h-4 w-4" /></Button>
+                <Button size="icon" variant="outline" className="rounded-xl" onClick={() => copyToClipboard(guestUrl).then(ok => ok ? toast.success('Copied!') : toast.error('Could not copy'))}><Copy className="h-4 w-4" /></Button>
               </div>
             </div>
             <div className="flex gap-2 w-full">
@@ -869,7 +908,7 @@ function PropertyEditor({ token, propertyId, onBack }) {
   const [aiTestOpen, setAiTestOpen] = useState(false)
   const [showQR, setShowQR] = useState(false)
 
-  const guestUrl = typeof window !== 'undefined' ? `${window.location.origin}/g/${propertyId}` : ''
+  const guestUrl = getGuestUrl(propertyId)
 
   useEffect(() => {
     api(`properties/${propertyId}`, { token })
@@ -1092,7 +1131,7 @@ function PropertyEditor({ token, propertyId, onBack }) {
               <Label className="text-xs">Guest link</Label>
               <div className="flex gap-2 mt-1">
                 <Input readOnly value={guestUrl} className="text-xs rounded-xl" />
-                <Button size="icon" variant="outline" className="rounded-xl" onClick={() => { navigator.clipboard.writeText(guestUrl); toast.success('Copied!') }}><Copy className="h-4 w-4" /></Button>
+                <Button size="icon" variant="outline" className="rounded-xl" onClick={() => copyToClipboard(guestUrl).then(ok => ok ? toast.success('Copied!') : toast.error('Could not copy'))}><Copy className="h-4 w-4" /></Button>
               </div>
             </div>
             <div className="flex gap-2 w-full">

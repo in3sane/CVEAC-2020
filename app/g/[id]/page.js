@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { toast } from 'sonner'
 import api from '@/lib/api'
 import { I18N, LANGUAGES, getInitialLang } from '@/lib/i18n'
+import { copyToClipboard } from '@/lib/clipboard'
 
 const REC_META = {
   restaurants: { icon: ChefHat },
@@ -245,8 +246,10 @@ function WifiTile({ property, t }) {
   const pw = property.wifi?.password
   const copy = () => {
     if (!pw) return toast.info(t.noWifiYet)
-    navigator.clipboard.writeText(pw)
-    toast.success(t.passwordCopied)
+    copyToClipboard(pw).then(ok => {
+      if (ok) toast.success(t.passwordCopied)
+      else toast.error('Could not copy — please copy manually')
+    })
     api(`public/properties/${property.id}/event`, { method: 'POST', body: { type: 'wifi_copy' } }).catch(() => {})
   }
   return (
