@@ -277,6 +277,11 @@ function Dashboard({ user, token, onLogout }) {
           <Logo />
           <div className="flex items-center gap-2">
             <ThemeToggle />
+            {user?.is_admin && (
+              <Button variant="outline" size="sm" onClick={() => window.location.href = '/admin'} className="rounded-full hidden md:inline-flex">
+                <ShieldCheck className="h-4 w-4 mr-1.5" />Admin
+              </Button>
+            )}
             <div className="hidden md:flex items-center gap-2 text-sm pl-2">
               <div className="h-8 w-8 rounded-full bg-gradient-to-br from-zinc-700 to-zinc-900 dark:from-zinc-200 dark:to-zinc-400 flex items-center justify-center text-white dark:text-zinc-900 text-xs font-semibold">
                 {(user?.name || user?.email || '?').charAt(0).toUpperCase()}

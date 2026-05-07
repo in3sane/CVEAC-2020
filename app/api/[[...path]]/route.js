@@ -90,8 +90,48 @@ export async function GET(request, { params }) {
     if (path === 'auth/me') {
       const u = getAuthUser(request);
       if (!u) return err('Unauthorized', 401);
-      const user = await db.collection('users').findOne({ id: u.id }, { projection: { password: 0 } });
+      const user = await db.collection('users').findOne({ id: u.id }, { projection: { password: 0, _id: 0 } });
+      if (!user) return err('Unauthorized', 401);
+      // Ensure defaults
+      user.plan = user.plan || 'FREE';
+      user.is_admin = !!user.is_admin;
       return json({ user });
+    }
+
+    // Admin: list users (with property counts + search)
+    if (path === 'admin/users') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.is_admin) return err('Forbidden — admin access only', 403);
+      const url = new URL(request.url);
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+      const filter = q ? { $or: [
+        { email: { $regex: q, $options: 'i' } },
+        { name: { $regex: q, $options: 'i' } },
+      ]} : {};
+      const users = await db.collection('users').find(filter, { projection: { password: 0, _id: 0 } }).sort({ createdAt: -1 }).limit(500).toArray();
+      // Property counts for all users (single aggregation)
+      const counts = await db.collection('properties').aggregate([
+        { $group: { _id: '$hostId', count: { $sum: 1 } } },
+      ]).toArray();
+      const countMap = Object.fromEntries(counts.map(c => [c._id, c.count]));
+      const enriched = users.map(u => ({
+        ...u,
+        plan: u.plan || 'FREE',
+        is_admin: !!u.is_admin,
+        propertyCount: countMap[u.id] || 0,
+      }));
+      // Stats
+      const stats = {
+        total: enriched.length,
+        FREE: enriched.filter(x => x.plan === 'FREE').length,
+        PRO: enriched.filter(x => x.plan === 'PRO').length,
+        PREMIUM: enriched.filter(x => x.plan === 'PREMIUM').length,
+        admins: enriched.filter(x => x.is_admin).length,
+        totalProperties: counts.reduce((a, c) => a + c.count, 0),
+      };
+      return json({ users: enriched, stats });
     }
 
     if (path === 'properties') {
@@ -188,17 +228,22 @@ export async function POST(request, { params }) {
       const existing = await db.collection('users').findOne({ email: email.toLowerCase() });
       if (existing) return err('Email already registered', 409);
       const id = uuidv4();
+      const adminEmails = (process.env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const isAdmin = adminEmails.includes(email.toLowerCase());
       const user = {
         id,
         email: email.toLowerCase(),
         name: name || email.split('@')[0],
         password: await hashPassword(password),
         createdAt: new Date().toISOString(),
+        lastLoginAt: new Date().toISOString(),
         provider: 'password',
+        plan: 'FREE',
+        is_admin: isAdmin,
       };
       await db.collection('users').insertOne(user);
       const token = signToken({ id, email: user.email });
-      return json({ token, user: { id, email: user.email, name: user.name } });
+      return json({ token, user: { id, email: user.email, name: user.name, plan: user.plan, is_admin: user.is_admin } });
     }
 
     if (path === 'auth/login') {
@@ -207,8 +252,9 @@ export async function POST(request, { params }) {
       if (!user) return err('Invalid credentials', 401);
       const ok = user.password ? await comparePassword(password, user.password) : false;
       if (!ok) return err('Invalid credentials', 401);
+      await db.collection('users').updateOne({ id: user.id }, { $set: { lastLoginAt: new Date().toISOString() } });
       const token = signToken({ id: user.id, email: user.email });
-      return json({ token, user: { id: user.id, email: user.email, name: user.name } });
+      return json({ token, user: { id: user.id, email: user.email, name: user.name, plan: user.plan || 'FREE', is_admin: !!user.is_admin } });
     }
 
     if (path === 'auth/google') {
@@ -416,6 +462,29 @@ export async function PUT(request, { params }) {
     const body = await request.json();
     const u = getAuthUser(request);
     if (!u) return err('Unauthorized', 401);
+
+    // Admin: update user plan / admin status
+    const adminUserMatch = path.match(/^admin\/users\/([^/]+)$/);
+    if (adminUserMatch) {
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.is_admin) return err('Forbidden — admin access only', 403);
+      const targetId = adminUserMatch[1];
+      const updates = {};
+      if (body.plan !== undefined) {
+        const allowedPlans = ['FREE', 'PRO', 'PREMIUM'];
+        if (!allowedPlans.includes(body.plan)) return err('Invalid plan', 400);
+        updates.plan = body.plan;
+      }
+      if (body.is_admin !== undefined) {
+        if (targetId === me.id && body.is_admin === false) return err('You cannot demote yourself', 400);
+        updates.is_admin = !!body.is_admin;
+      }
+      if (Object.keys(updates).length === 0) return err('No updates', 400);
+      const r = await db.collection('users').updateOne({ id: targetId }, { $set: updates });
+      if (!r.matchedCount) return err('User not found', 404);
+      const updated = await db.collection('users').findOne({ id: targetId }, { projection: { password: 0, _id: 0 } });
+      return json({ user: updated });
+    }
 
     const propMatch = path.match(/^properties\/([^/]+)$/);
     if (propMatch) {
