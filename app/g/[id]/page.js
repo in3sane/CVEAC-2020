@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   Wifi, Copy, MapPin, Sparkles, Phone, BookOpen, Sun, ChefHat, Waves, Martini,
   Camera, Bike, ShoppingBag, Music, Gem, Send, KeyRound, Compass, ChevronRight,
-  ArrowLeft, AlertTriangle, Star, Globe2, Check,
+  ArrowLeft, AlertTriangle, Star, Globe2, Check, Home,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -189,7 +189,12 @@ function GuestPage() {
                     accent
                   />
                 )}
-                <ActionTile icon={BookOpen} label={t.houseBook} sublabel={t.rulesParkingMore} onClick={() => openSection('house-book')} />
+                {(property.houseRules || property.checkOut) && (
+                  <ActionTile icon={BookOpen} label={t.houseBook} sublabel={t.rulesParkingMore} onClick={() => openSection('house-book')} />
+                )}
+                {((property.houseKnowledge || []).length > 0 || property.parking || (property.appliances || []).length > 0) && (
+                  <ActionTile icon={Home} label={t.houseInfo || 'House info'} sublabel={t.houseInfoSub || 'Appliances, parking, more'} onClick={() => openSection('house-info')} />
+                )}
                 <ActionTile icon={Compass} label={t.localGuide} sublabel={t.hostsPicks} onClick={() => setView('guide')} />
                 <ActionTile icon={Sun} label={t.weather} sublabel={t.todaysForecast} weather property={property} t={t} />
                 <ActionTile icon={MapPin} label={t.map} sublabel={t.openInMaps} onClick={() => openMap(property)} />
@@ -437,14 +442,19 @@ function SectionsModal({ property, t, lang = 'en' }) {
     title = t.houseBook
     body = (
       <div className="space-y-5">
-        {(property.houseKnowledge || []).length > 0 && (
-          <Section h={t.houseInfo || 'House info'}>
-            <KnowledgeList items={property.houseKnowledge} lang={lang} />
-          </Section>
-        )}
         {property.houseRules && <Section h={t.rules}><Pre>{property.houseRules}</Pre></Section>}
-        {property.parking && <Section h={t.parking}><Pre>{property.parking}</Pre></Section>}
         {property.checkOut && <Section h={t.checkout}><Pre>{property.checkOut}</Pre></Section>}
+      </div>
+    )
+  }
+  else if (hash === 'house-info') {
+    title = t.houseInfo || 'House info'
+    body = (
+      <div className="space-y-5">
+        {(property.houseKnowledge || []).length > 0 && (
+          <KnowledgeList items={property.houseKnowledge} lang={lang} />
+        )}
+        {property.parking && <Section h={t.parking}><Pre>{property.parking}</Pre></Section>}
         {(property.appliances || []).length > 0 && (
           <Section h={t.appliances}>
             <Accordion type="single" collapsible>
