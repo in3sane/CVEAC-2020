@@ -1,7 +1,8 @@
 'use client'
 
+import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Check, Lock, Sparkles, Crown, Mail, X } from 'lucide-react'
+import { Check, Lock, Sparkles, Crown, X } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -10,6 +11,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import BetaRequestModal from '@/components/BetaRequestModal'
 
 const FEATURES = {
   FREE: [
@@ -82,8 +84,19 @@ export default function UpgradeModal({
   currentPlan = 'FREE',
   reason = '',
   requiredPlan = 'PRO',
+  userEmail = '',
+  userName = '',
 }) {
+  const [betaOpen, setBetaOpen] = useState(false)
+
+  const requestAccess = () => {
+    onClose()
+    // small delay so the closing animation is clean before opening next modal
+    setTimeout(() => setBetaOpen(true), 220)
+  }
+
   return (
+    <>
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-4xl rounded-3xl max-h-[92vh] overflow-y-auto p-0">
         <div className="relative p-6 md:p-8">
@@ -97,21 +110,19 @@ export default function UpgradeModal({
 
           <DialogHeader>
             <div className="inline-flex items-center gap-2 self-start mb-2">
-              <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center">
-                <Sparkles className="h-4 w-4 text-white" />
+              <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-amber-400 to-rose-300 flex items-center justify-center">
+                <Sparkles className="h-4 w-4 text-zinc-900" />
               </div>
               <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Upgrade required
+                This is a {requiredPlan === 'PREMIUM' ? 'Premium' : 'Pro'} feature
               </span>
             </div>
             <DialogTitle className="font-display text-3xl md:text-4xl tracking-tight">
-              {reason
-                ? reason
-                : `Unlock ${requiredPlan === 'PREMIUM' ? 'Premium' : 'Pro'} features`}
+              {reason ? reason : `Unlock ${requiredPlan === 'PREMIUM' ? 'Premium' : 'Pro'} features`}
             </DialogTitle>
             <DialogDescription className="text-base mt-2">
-              You're currently on the <strong>{currentPlan}</strong> plan. Upgrade to access AI
-              concierge, analytics, multilingual guests, and unlimited everything.
+              <strong>Founding Hosts currently receive free PRO access during beta.</strong>{' '}
+              Request access and we'll activate it manually within 24 hours.
             </DialogDescription>
           </DialogHeader>
 
@@ -178,16 +189,15 @@ export default function UpgradeModal({
             })}
           </div>
 
-          <div className="mt-8 rounded-2xl bg-muted/40 border border-dashed p-5 flex flex-col md:flex-row items-start md:items-center gap-4">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-foreground text-background flex items-center justify-center">
-                <Mail className="h-4 w-4" />
+          <div className="mt-8 rounded-2xl bg-gradient-to-br from-amber-50 via-white to-rose-50 dark:from-amber-950/20 dark:via-background dark:to-rose-950/20 border border-amber-300/30 p-5 flex flex-col md:flex-row items-start md:items-center gap-4">
+            <div className="flex items-center gap-3 flex-1">
+              <div className="h-10 w-10 rounded-full bg-gradient-to-br from-amber-300 to-rose-300 flex items-center justify-center text-zinc-900">
+                <Sparkles className="h-4 w-4" />
               </div>
               <div>
-                <div className="font-medium">Ready to upgrade?</div>
+                <div className="font-medium">Founding Host program · Beta access</div>
                 <p className="text-sm text-muted-foreground">
-                  Plan upgrades are processed manually for now. Email us and we'll activate it
-                  within 24 hours.
+                  Free PRO access during beta. Activated manually within 24 hours — no payment required yet.
                 </p>
               </div>
             </div>
@@ -195,16 +205,26 @@ export default function UpgradeModal({
               <Button variant="outline" onClick={onClose} className="rounded-full">
                 Maybe later
               </Button>
-              <Button asChild className="rounded-full">
-                <a href="mailto:hello@staypilot.app?subject=StayPilot%20plan%20upgrade">
-                  <Mail className="h-4 w-4 mr-2" />
-                  Contact us
-                </a>
+              <Button
+                onClick={requestAccess}
+                className="rounded-full bg-gradient-to-r from-amber-300 to-rose-200 hover:opacity-95 text-zinc-900 font-semibold border-0"
+              >
+                <Sparkles className="h-4 w-4 mr-2" />
+                Request {requiredPlan} Access
               </Button>
             </div>
           </div>
         </div>
       </DialogContent>
     </Dialog>
+    <BetaRequestModal
+      open={betaOpen}
+      onClose={() => setBetaOpen(false)}
+      plan={requiredPlan}
+      source="upgrade-modal"
+      defaultEmail={userEmail}
+      defaultName={userName}
+    />
+    </>
   )
 }

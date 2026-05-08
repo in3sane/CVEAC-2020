@@ -536,6 +536,45 @@ frontend:
             
             Note: 4 tests from old AI Concierge and Analytics suites fail with 402 (expected behavior since test users are FREE plan by default).
 
+  - task: "Beta Access Request endpoint"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL BETA ACCESS REQUEST TESTS PASSED (12/12)
+            
+            Comprehensive backend testing completed for Beta Access Request endpoints:
+            
+            ENDPOINT 1: POST /api/beta-request (PUBLIC, no auth)
+            ✅ Valid request returns 200 with {ok:true, request:{...}}
+            ✅ Response includes UUID id, status='new', plan defaults to 'PRO'
+            ✅ plan='PREMIUM' preserved correctly
+            ✅ Invalid plan (e.g., 'hacker') defaults to 'PRO'
+            ✅ Missing name returns 400 "Name is required"
+            ✅ Invalid email returns 400 "Valid email is required"
+            ✅ Missing email returns 400
+            ✅ Email lowercased server-side (CaseSensitive@EXAMPLE.COM → casesensitive@example.com)
+            ✅ Duplicate submissions (same email) both stored with different IDs (no dedup)
+            ✅ MongoDB _id correctly excluded from response
+            
+            ENDPOINT 2: GET /api/admin/beta-requests (ADMIN ONLY)
+            ✅ Unauthenticated request returns 401 "Unauthorized"
+            ✅ Non-admin user (freetest@staypilot.app) returns 403 "Forbidden — admin access only"
+            ✅ Admin success path not tested (no admin credentials available)
+            
+            REGRESSION CHECKS:
+            ✅ POST /api/auth/login still works (200 with token)
+            ✅ GET /api/public/properties/:id still works (200 with capabilities)
+            
+            Test file: /app/test_beta_request.py
+            All validation rules working correctly. Beta requests stored in `beta_requests` collection.
+
 metadata:
   created_by: "main_agent"
   version: "1.1"
@@ -767,3 +806,41 @@ agent_communication:
         - All critical no-hallucination scenarios verified
         
         Backend House Knowledge Base feature is production-ready. All critical checks passed.
+
+    - agent: "testing"
+      message: |
+        🎉 BETA ACCESS REQUEST ENDPOINT TESTING COMPLETE - ALL 12 TESTS PASSED!
+        
+        Quick smoke test completed for new Beta Access Request feature at /app/test_beta_request.py.
+        
+        Test Coverage Summary:
+        ✅ POST /api/beta-request validation (8 tests)
+           - Valid request with default PRO plan
+           - PREMIUM plan preservation
+           - Invalid plan defaults to PRO
+           - Name validation (required)
+           - Email validation (required + regex)
+           - Email lowercasing
+           - Duplicate submissions (no dedup)
+        
+        ✅ GET /api/admin/beta-requests auth checks (2 tests)
+           - 401 without auth
+           - 403 with non-admin user
+        
+        ✅ Regression checks (2 tests)
+           - Login endpoint still works
+           - Public property fetch still works with capabilities
+        
+        Key Findings:
+        - All validation rules working correctly (name required, email required + valid regex)
+        - Plan defaults to 'PRO' for invalid values, preserves 'PREMIUM' when specified
+        - Email lowercased server-side as expected
+        - Duplicate submissions stored with different UUIDs (no deduplication at this stage)
+        - Beta requests stored in `beta_requests` collection with: id (uuid), name, email, message, propertiesCount, plan, source, userAgent, createdAt, status='new'
+        - MongoDB _id correctly excluded from response
+        - Admin endpoint correctly protected: 401 for no auth, 403 for non-admin users
+        - No regressions: auth and public endpoints still working
+        
+        Note: Admin success path (GET with admin credentials) not tested as no admin password available in test environment.
+        
+        Backend Beta Access Request feature is production-ready. All critical checks passed.

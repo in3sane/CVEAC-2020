@@ -191,6 +191,16 @@ export async function GET(request, { params }) {
       return json({ users: enriched, stats });
     }
 
+    // Admin: list beta requests
+    if (path === 'admin/beta-requests') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.is_admin) return err('Forbidden — admin access only', 403);
+      const requests = await db.collection('beta_requests').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(500).toArray();
+      return json({ requests, count: requests.length });
+    }
+
     if (path === 'properties') {
       const u = getAuthUser(request);
       if (!u) return err('Unauthorized', 401);
@@ -343,6 +353,28 @@ export async function POST(request, { params }) {
 
     let body = {};
     try { body = await request.json(); } catch {}
+
+    // Beta access request — public endpoint, anyone can submit. Stored in `beta_requests` collection.
+    if (path === 'beta-request') {
+      const name = (body.name || '').toString().trim().slice(0, 120);
+      const email = (body.email || '').toString().trim().toLowerCase().slice(0, 200);
+      const message = (body.message || '').toString().slice(0, 2000);
+      const propertiesCount = (body.propertiesCount || body.properties || '').toString().slice(0, 50);
+      const plan = ['PRO', 'PREMIUM'].includes((body.plan || '').toUpperCase()) ? body.plan.toUpperCase() : 'PRO';
+      if (!name) return err('Name is required', 400);
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Valid email is required', 400);
+      const doc = {
+        id: uuidv4(),
+        name, email, message, propertiesCount, plan,
+        source: (body.source || 'pricing').toString().slice(0, 60),
+        userAgent: (request.headers.get('user-agent') || '').slice(0, 250),
+        createdAt: new Date().toISOString(),
+        status: 'new',
+      };
+      await db.collection('beta_requests').insertOne(doc);
+      delete doc._id;
+      return json({ ok: true, request: doc });
+    }
 
     if (path === 'auth/register') {
       const { email, password, name } = body;

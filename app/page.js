@@ -29,6 +29,7 @@ import ImageUpload from '@/components/ImageUpload'
 import { getLimits } from '@/lib/plans'
 import PlanBadge from '@/components/PlanBadge'
 import UpgradeModal from '@/components/UpgradeModal'
+import BetaRequestModal from '@/components/BetaRequestModal'
 
 /* ---------------- Plan context ---------------- */
 const PlanCtx = createContext({
@@ -166,6 +167,16 @@ function Landing({ onAuth }) {
     return () => { if (!wasDark) document.documentElement.classList.remove('dark') }
   }, [])
 
+  const [betaOpen, setBetaOpen] = useState(false)
+  const [betaPlan, setBetaPlan] = useState('PRO')
+  const [betaSource, setBetaSource] = useState('pricing')
+
+  const openBeta = (plan = 'PRO', source = 'pricing') => {
+    setBetaPlan(plan)
+    setBetaSource(source)
+    setBetaOpen(true)
+  }
+
   const scrollTo = (id) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
@@ -184,11 +195,19 @@ function Landing({ onAuth }) {
       <Features />
       <HowItWorks />
       <LiveDemo />
-      <Pricing onAuth={onAuth} />
+      <Pricing onAuth={onAuth} openBeta={openBeta} />
+      <FoundingHosts onAuth={onAuth} openBeta={openBeta} />
       <Testimonials />
       <FAQ />
       <CTAFooter onAuth={onAuth} />
       <LandingFooter />
+
+      <BetaRequestModal
+        open={betaOpen}
+        onClose={() => setBetaOpen(false)}
+        plan={betaPlan}
+        source={betaSource}
+      />
     </div>
   )
 }
@@ -394,7 +413,7 @@ function LiveDemo() {
   )
 }
 
-function Pricing({ onAuth }) {
+function Pricing({ onAuth, openBeta }) {
   const plans = [
     {
       name: 'Free',
@@ -408,7 +427,8 @@ function Pricing({ onAuth }) {
         'Local recommendations',
         'Guest mobile experience',
       ],
-      cta: 'Start free',
+      cta: 'Start Free',
+      action: () => onAuth('register'),
       accent: false,
     },
     {
@@ -425,7 +445,8 @@ function Pricing({ onAuth }) {
         'Custom branding',
         'Priority support',
       ],
-      cta: 'Go Pro',
+      cta: 'Request PRO Access',
+      action: () => openBeta('PRO', 'pricing'),
       accent: true,
       badge: 'Most popular',
     },
@@ -442,7 +463,8 @@ function Pricing({ onAuth }) {
         'Dedicated support',
         'Future premium AI features',
       ],
-      cta: 'Contact us',
+      cta: 'Contact Us',
+      action: () => openBeta('PREMIUM', 'pricing'),
       accent: false,
     },
   ]
@@ -478,13 +500,90 @@ function Pricing({ onAuth }) {
                 </li>
               ))}
             </ul>
-            <Button onClick={() => onAuth('register')} className={`mt-8 w-full rounded-full ${p.accent ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-white/10 text-white hover:bg-white/15 border border-white/10'}`}>
+            <Button onClick={p.action} className={`mt-8 w-full rounded-full ${p.accent ? 'bg-white text-zinc-900 hover:bg-zinc-200' : 'bg-white/10 text-white hover:bg-white/15 border border-white/10'}`}>
               {p.cta}
             </Button>
           </motion.div>
         ))}
       </div>
-      <p className="text-center text-xs text-zinc-500 mt-8">Start free. Upgrade anytime as your rentals grow.</p>
+      <p className="text-center text-xs text-zinc-500 mt-8">
+        Beta access is currently activated manually. Online payments coming soon.
+      </p>
+    </section>
+  )
+}
+
+/* ---------------- Founding Hosts (Beta program) ---------------- */
+function FoundingHosts({ onAuth, openBeta }) {
+  const benefits = [
+    { icon: Crown, title: 'Free PRO access during beta' },
+    { icon: Zap, title: 'Early access to new AI features' },
+    { icon: MessageCircle, title: 'Direct feedback influence' },
+    { icon: ShieldCheck, title: 'Priority support' },
+  ]
+  return (
+    <section id="founding-hosts" className="container py-24 md:py-28 scroll-mt-20">
+      <div className="relative rounded-[2.5rem] overflow-hidden border border-amber-300/20 bg-gradient-to-br from-amber-500/[0.08] via-zinc-950 to-rose-500/[0.06] px-6 md:px-16 py-16 md:py-20">
+        {/* Glow accents */}
+        <div aria-hidden className="pointer-events-none absolute inset-0">
+          <div className="absolute -top-20 -left-10 h-72 w-72 rounded-full bg-amber-400/15 blur-3xl" />
+          <div className="absolute -bottom-20 -right-10 h-80 w-80 rounded-full bg-rose-400/10 blur-3xl" />
+        </div>
+        <div className="relative grid md:grid-cols-[1.1fr_1fr] gap-10 items-center">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/30 bg-amber-300/10 text-amber-200 px-3 py-1 text-[11px] font-semibold tracking-wider uppercase mb-5">
+              <Sparkles className="h-3 w-3" />
+              Limited beta · 50 hosts
+            </div>
+            <h2 className="font-display text-4xl md:text-5xl tracking-tight">
+              Become a <span className="bg-gradient-to-r from-amber-200 via-rose-200 to-amber-200 bg-clip-text text-transparent">Founding Host</span>
+            </h2>
+            <p className="mt-5 text-zinc-300 text-lg max-w-xl">
+              Join the first group of hosts testing StayPilot and receive <strong>FREE PRO access during beta</strong>. Help shape the future of vacation rental hospitality.
+            </p>
+
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Button
+                size="lg"
+                onClick={() => openBeta('PRO', 'founding-hosts')}
+                className="rounded-full bg-gradient-to-r from-amber-300 to-rose-200 hover:opacity-95 text-zinc-900 font-semibold border-0"
+              >
+                <Sparkles className="h-4 w-4 mr-2" />
+                Get Early Access
+              </Button>
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={() => onAuth('register')}
+                className="rounded-full bg-white/[0.03] border-white/10 text-white hover:bg-white/[0.08]"
+              >
+                Try free first
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            {benefits.map((b, i) => {
+              const Icon = b.icon
+              return (
+                <motion.div
+                  key={i}
+                  initial={{ opacity: 0, y: 12 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: i * 0.08 }}
+                  className="rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur-sm p-5"
+                >
+                  <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-amber-300/30 to-rose-300/20 border border-amber-300/30 flex items-center justify-center mb-3">
+                    <Icon className="h-4 w-4 text-amber-200" />
+                  </div>
+                  <div className="text-sm font-medium leading-snug">{b.title}</div>
+                </motion.div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
     </section>
   )
 }
@@ -726,7 +825,7 @@ function Dashboard({ user, token, onLogout }) {
     return (
       <PlanCtx.Provider value={ctxValue}>
         <PropertyEditor token={token} propertyId={editingId} onBack={() => { setEditingId(null); refresh() }} />
-        <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} />
+        <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} userEmail={user?.email} userName={user?.name} />
       </PlanCtx.Provider>
     )
   }
@@ -845,7 +944,7 @@ function Dashboard({ user, token, onLogout }) {
         </DialogContent>
       </Dialog>
 
-      <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} />
+      <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} userEmail={user?.email} userName={user?.name} />
     </div>
     </PlanCtx.Provider>
   )
