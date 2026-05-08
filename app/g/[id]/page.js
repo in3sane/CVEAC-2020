@@ -180,28 +180,21 @@ function GuestPage() {
 
               <div className="px-5 mt-6 grid grid-cols-2 gap-3">
                 <WifiTile property={property} t={t} />
-                <ActionTile icon={KeyRound} label={t.checkin} sublabel={t.howToEnter} onClick={() => openSection('check-in')} />
+                {aiEnabled && (
+                  <ActionTile
+                    icon={Sparkles}
+                    label={t.aiConcierge}
+                    sublabel={t.askExamples}
+                    onClick={() => setChatOpen(true)}
+                    accent
+                  />
+                )}
                 <ActionTile icon={BookOpen} label={t.houseBook} sublabel={t.rulesParkingMore} onClick={() => openSection('house-book')} />
                 <ActionTile icon={Compass} label={t.localGuide} sublabel={t.hostsPicks} onClick={() => setView('guide')} />
                 <ActionTile icon={Sun} label={t.weather} sublabel={t.todaysForecast} weather property={property} t={t} />
                 <ActionTile icon={MapPin} label={t.map} sublabel={t.openInMaps} onClick={() => openMap(property)} />
                 <ActionTile icon={Phone} label={t.contactHost} sublabel={t.tapToCall} onClick={() => callHost(property, t)} />
                 <ActionTile icon={AlertTriangle} label={t.emergency} sublabel={t.importantNumbers} onClick={() => openSection('emergency')} />
-              </div>
-
-              <div className="px-5 mt-6">
-                {aiEnabled ? (
-                  <button onClick={() => setChatOpen(true)} className="w-full rounded-3xl p-5 bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900 text-left shadow-xl active:scale-[0.99] transition">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-2 text-xs opacity-80"><Sparkles className="h-3.5 w-3.5" />{t.aiConcierge}</div>
-                        <div className="text-lg font-semibold mt-1">{t.askAnything}</div>
-                        <div className="text-xs opacity-80 mt-1">{t.askExamples}</div>
-                      </div>
-                      <ChevronRight className="h-5 w-5" />
-                    </div>
-                  </button>
-                ) : null}
               </div>
 
               {(property.faq || []).length > 0 && (
@@ -367,7 +360,7 @@ function WifiTile({ property, t }) {
   )
 }
 
-function ActionTile({ icon: Icon, label, sublabel, onClick, weather, property, t }) {
+function ActionTile({ icon: Icon, label, sublabel, onClick, weather, property, t, accent = false }) {
   const [w, setW] = useState(null)
   useEffect(() => {
     if (!weather || !property?.location?.lat || !property?.location?.lng) return
@@ -379,10 +372,20 @@ function ActionTile({ icon: Icon, label, sublabel, onClick, weather, property, t
     content = `${Math.round(w.current.temperature_2m)}°  •  ${weatherText(w.current.weather_code, t)}`
   }
   return (
-    <button onClick={onClick} className="rounded-2xl p-4 bg-card border text-left active:scale-[0.98] transition shadow-sm">
-      <Icon className="h-5 w-5 mb-2 text-primary" />
+    <button
+      onClick={onClick}
+      className={
+        accent
+          ? "rounded-2xl p-4 bg-gradient-to-br from-zinc-900 to-zinc-700 dark:from-zinc-100 dark:to-zinc-300 text-white dark:text-zinc-900 text-left active:scale-[0.98] transition shadow-md relative overflow-hidden"
+          : "rounded-2xl p-4 bg-card border text-left active:scale-[0.98] transition shadow-sm"
+      }
+    >
+      {accent && (
+        <span className="absolute -top-3 -right-3 h-12 w-12 rounded-full bg-white/10 blur-xl" />
+      )}
+      <Icon className={accent ? "h-5 w-5 mb-2" : "h-5 w-5 mb-2 text-primary"} />
       <div className="text-sm font-semibold">{label}</div>
-      <div className="text-xs text-muted-foreground truncate">{content}</div>
+      <div className={accent ? "text-xs opacity-80 truncate" : "text-xs text-muted-foreground truncate"}>{content}</div>
     </button>
   )
 }
