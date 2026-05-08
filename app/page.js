@@ -887,11 +887,28 @@ function printQR(url, name) {
 }
 
 /* ---------------- Property Editor ---------------- */
+const KNOWLEDGE_CATEGORIES = [
+  { value: 'bedding', label: 'Bedding (pillows, blankets)' },
+  { value: 'outdoor', label: 'Outdoor (cushions, garden)' },
+  { value: 'heating', label: 'Heating' },
+  { value: 'ac', label: 'Air conditioning' },
+  { value: 'grill', label: 'Grill / BBQ' },
+  { value: 'pool', label: 'Pool' },
+  { value: 'sauna', label: 'Sauna / Hot tub' },
+  { value: 'trash', label: 'Trash & recycling' },
+  { value: 'laundry', label: 'Laundry' },
+  { value: 'appliances', label: 'Appliances' },
+  { value: 'wifi', label: 'WiFi & tech' },
+  { value: 'safety', label: 'Safety & emergency' },
+  { value: 'other', label: 'Other' },
+]
+
 const SECTIONS = [
   { key: 'overview', label: 'Overview', icon: Home },
   { key: 'photos', label: 'Photos', icon: ImageIcon },
   { key: 'stay', label: 'Stay info', icon: KeyRound },
   { key: 'rules', label: 'Rules & parking', icon: BookOpen },
+  { key: 'knowledge', label: 'House info', icon: Sparkles },
   { key: 'recs', label: 'Recommendations', icon: Compass },
   { key: 'faq', label: 'FAQ & contacts', icon: MessageCircle },
   { key: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -1058,6 +1075,7 @@ function PropertyEditor({ token, propertyId, onBack }) {
                 {section === 'photos' && <PhotosEditor photos={property.photos || []} onChange={(photos) => update({ photos })} />}
                 {section === 'stay' && <StayTab property={property} update={update} />}
                 {section === 'rules' && <RulesTab property={property} update={update} />}
+                {section === 'knowledge' && <KnowledgeTab property={property} update={update} />}
                 {section === 'recs' && <RecsTab token={token} propertyId={propertyId} property={property} update={update} />}
                 {section === 'faq' && <FAQTab property={property} update={update} />}
                 {section === 'analytics' && (limits.analytics
@@ -1249,6 +1267,109 @@ function FAQTab({ property, update }) {
       <ListEditor title="Emergency contacts" items={property.emergencyContacts || []} onChange={(emergencyContacts) => update({ emergencyContacts })}
         fields={[{ key: 'name', label: 'Label', placeholder: 'Host (24/7)' }, { key: 'phone', label: 'Phone', placeholder: '+34 600 000 000' }]} />
     </div>
+  )
+}
+
+/* ---------------- House Knowledge Base Tab ---------------- */
+function KnowledgeTab({ property, update }) {
+  const items = property.houseKnowledge || []
+  const set = (next) => update({ houseKnowledge: next })
+
+  const addItem = (preset = {}) => {
+    set([...items, { id: crypto.randomUUID?.() || String(Date.now()), category: preset.category || 'other', title: preset.title || '', content: preset.content || '' }])
+  }
+
+  const QUICK_TEMPLATES = [
+    { category: 'bedding', title: 'Extra pillows & blankets' },
+    { category: 'heating', title: 'How to use the heating' },
+    { category: 'ac', title: 'Air conditioning controls' },
+    { category: 'grill', title: 'Using the grill / BBQ' },
+    { category: 'pool', title: 'Pool rules & instructions' },
+    { category: 'trash', title: 'Trash & recycling' },
+    { category: 'wifi', title: 'WiFi & smart TV' },
+  ]
+
+  return (
+    <Card className="rounded-3xl border-0 luxe-shadow">
+      <CardContent className="p-6 md:p-8 space-y-5">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <Label className="text-base">House Knowledge Base</Label>
+            <p className="text-xs text-muted-foreground mt-1 max-w-xl">
+              Property-specific info the AI Concierge will use to answer guests. The AI will <strong>only</strong> use what you write here — if a question isn't covered, it tells the guest to contact you. Add as many topics as you like.
+            </p>
+          </div>
+          <Button size="sm" onClick={() => addItem()} className="rounded-full"><Plus className="h-3.5 w-3.5 mr-1.5" />Add topic</Button>
+        </div>
+
+        {items.length === 0 && (
+          <div className="rounded-2xl bg-muted/40 p-5">
+            <div className="text-sm text-muted-foreground mb-3">Quick start — tap a topic to add a template:</div>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_TEMPLATES.map((q) => (
+                <button key={q.title} onClick={() => addItem(q)}
+                  className="text-xs px-3 py-1.5 rounded-full bg-background border hover:bg-accent transition">
+                  + {q.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-3">
+          {items.map((it, i) => (
+            <div key={it.id || i} className="rounded-2xl border bg-card p-4 md:p-5 space-y-3">
+              <div className="grid md:grid-cols-[180px_1fr_auto] gap-3">
+                <div>
+                  <Label className="text-xs">Category</Label>
+                  <select
+                    value={it.category || 'other'}
+                    onChange={(e) => set(items.map((x, idx) => idx === i ? { ...x, category: e.target.value } : x))}
+                    className="mt-1 w-full rounded-xl border bg-background h-9 px-3 text-sm"
+                  >
+                    {KNOWLEDGE_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <Label className="text-xs">Title</Label>
+                  <Input
+                    value={it.title || ''}
+                    onChange={(e) => set(items.map((x, idx) => idx === i ? { ...x, title: e.target.value } : x))}
+                    placeholder="e.g. Where extra pillows are"
+                    className="mt-1 rounded-xl"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <Button size="icon" variant="ghost" onClick={() => set(items.filter((_, idx) => idx !== i))} className="rounded-full text-muted-foreground hover:text-destructive">
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+              <div>
+                <Label className="text-xs">Instructions / details</Label>
+                <Textarea
+                  rows={3}
+                  value={it.content || ''}
+                  onChange={(e) => set(items.map((x, idx) => idx === i ? { ...x, content: e.target.value } : x))}
+                  placeholder="e.g. Extra pillows are in the storage cupboard in the hallway, top shelf."
+                  className="mt-1 rounded-xl"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {items.length > 0 && (
+          <div className="rounded-2xl bg-violet-50 dark:bg-violet-950/20 border border-violet-200/50 dark:border-violet-500/20 p-4 text-sm flex items-start gap-3">
+            <Sparkles className="h-4 w-4 text-violet-600 dark:text-violet-300 mt-0.5 shrink-0" />
+            <div>
+              <strong className="font-medium">{items.length} topic{items.length === 1 ? '' : 's'} loaded.</strong>{' '}
+              The AI Concierge will use this knowledge base when answering. If a guest asks about something you haven't covered, the AI will reply: <em>"I don't have that information yet. Please contact the host."</em>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 

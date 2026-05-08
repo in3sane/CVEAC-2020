@@ -113,6 +113,13 @@ function GuestPage() {
         instructions: tr.appliances[i]?.instructions || a.instructions,
       }))
     }
+    if (Array.isArray(tr.houseKnowledge) && Array.isArray(rawProperty.houseKnowledge)) {
+      merged.houseKnowledge = rawProperty.houseKnowledge.map((k, i) => ({
+        ...k,
+        title: tr.houseKnowledge[i]?.title || k.title,
+        content: tr.houseKnowledge[i]?.content || k.content,
+      }))
+    }
     if (Array.isArray(tr.faq) && Array.isArray(rawProperty.faq)) {
       merged.faq = rawProperty.faq.map((f, i) => ({
         q: tr.faq[i]?.q || f.q,
@@ -227,7 +234,7 @@ function GuestPage() {
           )}
         </AnimatePresence>
 
-        <SectionsModal property={property} t={t} />
+        <SectionsModal property={property} t={t} lang={lang} />
       </div>
 
       <ConciergeSheet open={chatOpen} onClose={() => setChatOpen(false)} property={property} lang={lang} t={t} />
@@ -410,7 +417,7 @@ function openSection(name) {
   window.dispatchEvent(new HashChangeEvent('hashchange'))
 }
 
-function SectionsModal({ property, t }) {
+function SectionsModal({ property, t, lang = 'en' }) {
   const [hash, setHash] = useState('')
   useEffect(() => {
     const handler = () => setHash(window.location.hash.replace('#', ''))
@@ -427,6 +434,11 @@ function SectionsModal({ property, t }) {
     title = t.houseBook
     body = (
       <div className="space-y-5">
+        {(property.houseKnowledge || []).length > 0 && (
+          <Section h={t.houseInfo || 'House info'}>
+            <KnowledgeList items={property.houseKnowledge} lang={lang} />
+          </Section>
+        )}
         {property.houseRules && <Section h={t.rules}><Pre>{property.houseRules}</Pre></Section>}
         {property.parking && <Section h={t.parking}><Pre>{property.parking}</Pre></Section>}
         {property.checkOut && <Section h={t.checkout}><Pre>{property.checkOut}</Pre></Section>}
@@ -478,6 +490,50 @@ function Section({ h, children }) {
 }
 function Pre({ children }) {
   return <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">{children}</p>
+}
+
+const KNOWLEDGE_CAT_LABELS = {
+  en: { bedding: 'Bedding', outdoor: 'Outdoor', heating: 'Heating', ac: 'Air conditioning', grill: 'Grill', pool: 'Pool', sauna: 'Sauna', trash: 'Trash & recycling', laundry: 'Laundry', appliances: 'Appliances', wifi: 'WiFi & tech', safety: 'Safety', other: 'Other' },
+  hr: { bedding: 'Posteljina', outdoor: 'Vani', heating: 'Grijanje', ac: 'Klima uređaj', grill: 'Roštilj', pool: 'Bazen', sauna: 'Sauna', trash: 'Smeće i reciklaža', laundry: 'Pranje rublja', appliances: 'Aparati', wifi: 'WiFi i tehnologija', safety: 'Sigurnost', other: 'Ostalo' },
+  de: { bedding: 'Bettwäsche', outdoor: 'Außenbereich', heating: 'Heizung', ac: 'Klimaanlage', grill: 'Grill', pool: 'Pool', sauna: 'Sauna', trash: 'Müll & Recycling', laundry: 'Wäscherei', appliances: 'Geräte', wifi: 'WLAN & Technik', safety: 'Sicherheit', other: 'Sonstiges' },
+  it: { bedding: 'Biancheria', outdoor: 'Esterno', heating: 'Riscaldamento', ac: 'Aria condizionata', grill: 'Grill', pool: 'Piscina', sauna: 'Sauna', trash: 'Rifiuti e riciclo', laundry: 'Lavanderia', appliances: 'Elettrodomestici', wifi: 'WiFi e tecnologia', safety: 'Sicurezza', other: 'Altro' },
+  fr: { bedding: 'Literie', outdoor: 'Extérieur', heating: 'Chauffage', ac: 'Climatisation', grill: 'Barbecue', pool: 'Piscine', sauna: 'Sauna', trash: 'Déchets & recyclage', laundry: 'Buanderie', appliances: 'Appareils', wifi: 'WiFi & tech', safety: 'Sécurité', other: 'Autre' },
+  es: { bedding: 'Ropa de cama', outdoor: 'Exterior', heating: 'Calefacción', ac: 'Aire acondicionado', grill: 'Parrilla', pool: 'Piscina', sauna: 'Sauna', trash: 'Basura y reciclaje', laundry: 'Lavandería', appliances: 'Electrodomésticos', wifi: 'WiFi y tecnología', safety: 'Seguridad', other: 'Otros' },
+}
+
+function KnowledgeList({ items, lang = 'en' }) {
+  const labels = KNOWLEDGE_CAT_LABELS[lang] || KNOWLEDGE_CAT_LABELS.en
+  // Group items by category, preserving the host's ordering inside each group.
+  const groups = {}
+  for (const it of items) {
+    const cat = it.category || 'other'
+    if (!groups[cat]) groups[cat] = []
+    groups[cat].push(it)
+  }
+  const order = Object.keys(groups)
+  return (
+    <div className="space-y-4">
+      {order.map(cat => (
+        <div key={cat}>
+          <div className="text-xs uppercase tracking-wider font-semibold text-muted-foreground mb-2">
+            {labels[cat] || cat}
+          </div>
+          <Accordion type="single" collapsible className="space-y-1.5">
+            {groups[cat].map((k, i) => (
+              <AccordionItem key={k.id || `${cat}-${i}`} value={`${cat}-${i}`} className="rounded-2xl border bg-card px-4 data-[state=open]:shadow-sm">
+                <AccordionTrigger className="text-sm py-3 font-medium hover:no-underline">
+                  {k.title || '—'}
+                </AccordionTrigger>
+                <AccordionContent className="text-sm text-muted-foreground pb-3">
+                  <p className="whitespace-pre-wrap leading-relaxed">{k.content}</p>
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function Guide({ property, onBack, onCategory, onAsk, t, lang }) {

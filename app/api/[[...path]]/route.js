@@ -98,6 +98,12 @@ function buildTranslatablePayload(p) {
       instructions: a?.instructions || '',
     }));
   }
+  if (Array.isArray(p.houseKnowledge) && p.houseKnowledge.length) {
+    out.houseKnowledge = p.houseKnowledge.map(k => ({
+      title: k?.title || '',
+      content: k?.content || '',
+    }));
+  }
   if (Array.isArray(p.faq) && p.faq.length) {
     out.faq = p.faq.map(f => ({ q: f?.q || '', a: f?.a || '' }));
   }
@@ -403,6 +409,7 @@ export async function POST(request, { params }) {
         houseRules: body.houseRules || '',
         parking: body.parking || '',
         appliances: body.appliances || [],
+        houseKnowledge: body.houseKnowledge || [],
         emergencyContacts: body.emergencyContacts || [],
         faq: body.faq || [],
         recommendations: body.recommendations || defaultRecommendations(),
@@ -550,7 +557,41 @@ export async function POST(request, { params }) {
         return `\n${cat}:\n` + items.map(r => `- ${r.name}${r.description ? ': ' + r.description : ''}${r.address ? ' (' + r.address + ')' : ''}`).join('\n');
       }).filter(Boolean).join('\n');
 
-      const systemMessage = `You are the friendly AI concierge for "${p.name}", a vacation rental.\n\nIMPORTANT: Reply in ${langName} unless the guest writes in a different language (then match theirs).\n\nUse the host's information below to answer guest questions warmly, briefly, and accurately. If asked about restaurants, beaches, attractions, etc., prefer the host's recommendations. If you don't know something specific, say so honestly and suggest contacting the host.\n\nProperty description: ${p.description || 'N/A'}\nLocation: ${[p.location?.address, p.location?.city, p.location?.country].filter(Boolean).join(', ') || 'N/A'}\nWifi network: ${p.wifi?.ssid || 'N/A'} (password: ${p.wifi?.password || 'N/A'})\nCheck-in: ${p.checkIn || 'N/A'}\nCheck-out: ${p.checkOut || 'N/A'}\nHouse rules: ${p.houseRules || 'N/A'}\nParking: ${p.parking || 'N/A'}\nAppliances: ${(p.appliances || []).map(a => a.title + ': ' + a.instructions).join(' | ') || 'N/A'}\nEmergency contacts: ${(p.emergencyContacts || []).map(c => c.name + ' ' + c.phone).join(', ') || 'N/A'}\nFAQ: ${(p.faq || []).map(f => 'Q: ' + f.q + ' A: ' + f.a).join(' | ') || 'N/A'}\n\nHost's local recommendations:${recsText || '\n(none provided)'}\n\nKeep replies concise (2-5 sentences). Use a warm tone.`;
+      const systemMessage = `You are the friendly AI concierge for "${p.name}", a vacation rental.
+
+IMPORTANT LANGUAGE RULE: Reply in ${langName} unless the guest writes in a different language (then match theirs).
+
+CRITICAL ACCURACY RULES — read carefully:
+1. Use ONLY the host's information provided below. NEVER invent details.
+2. If the guest asks something that is NOT in the host info or recommendations, you MUST reply with EXACTLY this fallback in ${langName}:
+   "I don't have that information yet. Please contact the host."
+   (Translate this fallback to the guest's language naturally.)
+3. Do NOT guess prices, distances, hours, names, or instructions that aren't explicitly given.
+4. For local recommendations (restaurants, beaches, etc.) you may use the host's curated list below.
+5. Stay warm and concise (2-5 sentences). It's better to say "I don't know, please contact the host" than to invent.
+
+═══════════════════════════════════════════
+PROPERTY-SPECIFIC INFORMATION (use ONLY this)
+═══════════════════════════════════════════
+Property name: ${p.name}
+Description: ${p.description || 'N/A'}
+Location: ${[p.location?.address, p.location?.city, p.location?.country].filter(Boolean).join(', ') || 'N/A'}
+WiFi network: ${p.wifi?.ssid || 'N/A'} (password: ${p.wifi?.password || 'N/A'})
+Check-in: ${p.checkIn || 'N/A'}
+Check-out: ${p.checkOut || 'N/A'}
+House rules: ${p.houseRules || 'N/A'}
+Parking: ${p.parking || 'N/A'}
+Appliances: ${(p.appliances || []).map(a => a.title + ': ' + a.instructions).join(' | ') || 'N/A'}
+Emergency contacts: ${(p.emergencyContacts || []).map(c => c.name + ' ' + c.phone).join(', ') || 'N/A'}
+FAQ: ${(p.faq || []).map(f => 'Q: ' + f.q + ' A: ' + f.a).join(' | ') || 'N/A'}
+
+HOUSE KNOWLEDGE BASE (host's specific instructions for this property):
+${(p.houseKnowledge || []).length === 0 ? '(none provided)' : (p.houseKnowledge || []).map(k => `• [${k.category || 'other'}] ${k.title}: ${k.content}`).join('\n')}
+
+Host's curated local recommendations:${recsText || '\n(none provided)'}
+═══════════════════════════════════════════
+
+REMEMBER: If a guest's question can't be answered from the data above, reply in ${langName} with the equivalent of: "I don't have that information yet. Please contact the host." DO NOT make up an answer.`;
 
       const payload = {
         session_id: sessionId,
@@ -625,7 +666,7 @@ export async function PUT(request, { params }) {
       const existing = await db.collection('properties').findOne({ id, hostId: u.id });
       if (!existing) return err('Not found', 404);
       const ctx = await getUserAndLimits(db, u.id);
-      const allowed = ['name', 'description', 'location', 'photos', 'wifi', 'checkIn', 'checkOut', 'houseRules', 'parking', 'appliances', 'emergencyContacts', 'faq', 'recommendations', 'languages'];
+      const allowed = ['name', 'description', 'location', 'photos', 'wifi', 'checkIn', 'checkOut', 'houseRules', 'parking', 'appliances', 'houseKnowledge', 'emergencyContacts', 'faq', 'recommendations', 'languages'];
       const updates = { updatedAt: new Date().toISOString() };
       for (const k of allowed) if (k in body) updates[k] = body[k];
       // Cap photos by plan

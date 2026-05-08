@@ -1177,6 +1177,359 @@ class TestRunner:
             import traceback
             self.log(traceback.format_exc(), "FAIL")
 
+
+    def test_house_knowledge_base(self):
+        """Test House Knowledge Base feature with strict no-hallucination"""
+        self.log("\n=== Testing House Knowledge Base ===")
+        
+        PREMIUM_PROPERTY_ID = "bfb8e3aa-aaa5-4a23-bd5b-417fd9deed0d"  # Šumski raj (PREMIUM host)
+        
+        try:
+            # ===================================================================
+            # TEST 1: Use existing FREE property (from plan gating tests)
+            # ===================================================================
+            self.log("\n--- Test 1: Get existing FREE property ---")
+            
+            # Login as FREE user
+            login_response = requests.post(
+                f"{BASE_URL}/auth/login",
+                json={"email": "freetest@staypilot.app", "password": "test1234"},
+                timeout=10
+            )
+            
+            if not self.assert_status(login_response, 200, "KB Test 1: Login as FREE user"):
+                return
+            
+            free_token = login_response.json()["token"]
+            
+            # Get existing properties
+            list_response = requests.get(
+                f"{BASE_URL}/properties",
+                headers={"Authorization": f"Bearer {free_token}"},
+                timeout=10
+            )
+            
+            if not self.assert_status(list_response, 200, "KB Test 1: List properties"):
+                return
+            
+            properties = list_response.json().get("properties", [])
+            if len(properties) == 0:
+                self.failed += 1
+                self.log("❌ FAIL: KB Test 1 - No properties found for FREE user", "FAIL")
+                return
+            
+            free_property_id = properties[0]["id"]
+            self.log(f"Using existing FREE property: {free_property_id}", "INFO")
+            
+            # Verify houseKnowledge is empty array or undefined (treated as empty)
+            kb = properties[0].get("houseKnowledge", [])
+            if isinstance(kb, list):
+                self.passed += 1
+                self.log(f"✅ PASS: KB Test 1 - houseKnowledge is array (length: {len(kb)})", "PASS")
+            else:
+                self.failed += 1
+                self.log(f"❌ FAIL: KB Test 1 - houseKnowledge should be array, got: {type(kb)}", "FAIL")
+            
+            # ===================================================================
+            # TEST 2: PUT /api/properties/:id accepts houseKnowledge
+            # ===================================================================
+            self.log("\n--- Test 2: PUT with houseKnowledge ---")
+            
+            kb_data = [
+                {
+                    "id": "k1",
+                    "category": "pool",
+                    "title": "Pool hours",
+                    "content": "Pool is open from 9am to 9pm. Towels in the cupboard."
+                },
+                {
+                    "id": "k2",
+                    "category": "wifi",
+                    "title": "WiFi",
+                    "content": "SSID: HomeNet — password: hello12345."
+                }
+            ]
+            
+            put_response = requests.put(
+                f"{BASE_URL}/properties/{free_property_id}",
+                headers={"Authorization": f"Bearer {free_token}"},
+                json={"houseKnowledge": kb_data},
+                timeout=10
+            )
+            
+            if self.assert_status(put_response, 200, "KB Test 2: PUT with houseKnowledge"):
+                put_data = put_response.json()
+                
+                # Verify houseKnowledge is persisted
+                returned_kb = put_data["property"].get("houseKnowledge", [])
+                if len(returned_kb) == 2:
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 2 - houseKnowledge has 2 items", "PASS")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 2 - Expected 2 KB items, got {len(returned_kb)}", "FAIL")
+                
+                # Verify content matches
+                if returned_kb[0].get("title") == "Pool hours" and returned_kb[1].get("title") == "WiFi":
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 2 - houseKnowledge content matches", "PASS")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 2 - houseKnowledge content mismatch", "FAIL")
+            
+            # GET it back to verify persistence
+            get_response = requests.get(
+                f"{BASE_URL}/properties/{free_property_id}",
+                headers={"Authorization": f"Bearer {free_token}"},
+                timeout=10
+            )
+            
+            if self.assert_status(get_response, 200, "KB Test 2: GET property back"):
+                get_data = get_response.json()
+                persisted_kb = get_data["property"].get("houseKnowledge", [])
+                if len(persisted_kb) == 2:
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 2 - houseKnowledge persisted correctly", "PASS")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 2 - Persistence check failed", "FAIL")
+            
+            # ===================================================================
+            # TEST 3: Verify existing KB items on Šumski raj property
+            # ===================================================================
+            self.log("\n--- Test 3: Verify existing KB on Šumski raj ---")
+            
+            # GET the PREMIUM property to verify existing KB
+            premium_get_response = requests.get(
+                f"{BASE_URL}/public/properties/{PREMIUM_PROPERTY_ID}",
+                timeout=10
+            )
+            
+            if self.assert_status(premium_get_response, 200, "KB Test 3: GET Šumski raj property"):
+                premium_data = premium_get_response.json()
+                premium_kb = premium_data["property"].get("houseKnowledge", [])
+                
+                if len(premium_kb) >= 3:
+                    self.passed += 1
+                    self.log(f"✅ PASS: KB Test 3 - Šumski raj has {len(premium_kb)} KB items", "PASS")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 3 - Expected at least 3 KB items, got {len(premium_kb)}", "FAIL")
+                
+                # Check for specific items (bedding/Extra pillows, heating/Heating, trash/Trash)
+                titles = [item.get("title", "").lower() for item in premium_kb]
+                if any("pillow" in t for t in titles):
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 3 - Found 'Extra pillows' KB item", "PASS")
+                else:
+                    self.failed += 1
+                    self.log("❌ FAIL: KB Test 3 - 'Extra pillows' KB item not found", "FAIL")
+            
+            # ===================================================================
+            # TEST 4: Concierge uses KB to answer (PREMIUM property)
+            # ===================================================================
+            self.log("\n--- Test 4: Concierge uses KB to answer ---")
+            
+            concierge_kb_response = requests.post(
+                f"{BASE_URL}/public/properties/{PREMIUM_PROPERTY_ID}/concierge",
+                json={
+                    "message": "Where are the extra pillows?",
+                    "lang": "en",
+                    "sessionId": f"kb-test-{int(time.time())}"
+                },
+                timeout=30
+            )
+            
+            if self.assert_status(concierge_kb_response, 200, "KB Test 4: Concierge KB query"):
+                kb_answer_data = concierge_kb_response.json()
+                answer = kb_answer_data.get("answer", "").lower()
+                
+                # Check if answer mentions KB content (storage cupboard, upstairs hallway, top shelf)
+                kb_keywords = ["storage", "cupboard", "upstairs", "hallway", "shelf"]
+                found_keywords = [kw for kw in kb_keywords if kw in answer]
+                
+                if len(found_keywords) >= 2:
+                    self.passed += 1
+                    self.log(f"✅ PASS: KB Test 4 - Answer uses KB content (found: {found_keywords})", "PASS")
+                    self.log(f"   Answer: {kb_answer_data.get('answer')[:200]}", "INFO")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 4 - Answer doesn't use KB content", "FAIL")
+                    self.log(f"   Answer: {kb_answer_data.get('answer')}", "FAIL")
+            
+            # ===================================================================
+            # TEST 5: Concierge fallback when info NOT in KB (English)
+            # ===================================================================
+            self.log("\n--- Test 5: Concierge fallback (English) ---")
+            
+            concierge_fallback_en = requests.post(
+                f"{BASE_URL}/public/properties/{PREMIUM_PROPERTY_ID}/concierge",
+                json={
+                    "message": "What's the price of pizza at Pizzeria Mario near the property?",
+                    "lang": "en",
+                    "sessionId": f"kb-fallback-en-{int(time.time())}"
+                },
+                timeout=30
+            )
+            
+            if self.assert_status(concierge_fallback_en, 200, "KB Test 5: Concierge fallback EN"):
+                fallback_data = concierge_fallback_en.json()
+                answer = fallback_data.get("answer", "").lower()
+                
+                # Check for fallback phrase
+                has_dont_have = "don't have" in answer or "do not have" in answer or "don't know" in answer
+                has_contact_host = "contact" in answer and "host" in answer
+                
+                if has_dont_have and has_contact_host:
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 5 - Fallback message correct (EN)", "PASS")
+                    self.log(f"   Answer: {fallback_data.get('answer')}", "INFO")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 5 - Fallback message incorrect", "FAIL")
+                    self.log(f"   Expected: 'don't have that information' + 'contact the host'", "FAIL")
+                    self.log(f"   Got: {fallback_data.get('answer')}", "FAIL")
+            
+            # ===================================================================
+            # TEST 6: Concierge fallback in Croatian (HR)
+            # ===================================================================
+            self.log("\n--- Test 6: Concierge fallback (Croatian) ---")
+            
+            concierge_fallback_hr = requests.post(
+                f"{BASE_URL}/public/properties/{PREMIUM_PROPERTY_ID}/concierge",
+                json={
+                    "message": "Imate li bicikla u kući?",
+                    "lang": "hr",
+                    "sessionId": f"kb-fallback-hr-{int(time.time())}"
+                },
+                timeout=30
+            )
+            
+            if self.assert_status(concierge_fallback_hr, 200, "KB Test 6: Concierge fallback HR"):
+                fallback_hr_data = concierge_fallback_hr.json()
+                answer = fallback_hr_data.get("answer", "").lower()
+                
+                # Check for Croatian fallback phrases
+                has_info = "informaciju" in answer or "informacije" in answer or "podatak" in answer
+                has_contact = "kontaktirajte" in answer or "kontakt" in answer or "obratite" in answer
+                has_host = "domaćin" in answer or "vlasnik" in answer or "host" in answer
+                
+                if (has_info or "nemam" in answer) and has_contact and has_host:
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 6 - Fallback message correct (HR)", "PASS")
+                    self.log(f"   Answer: {fallback_hr_data.get('answer')}", "INFO")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 6 - Croatian fallback incorrect", "FAIL")
+                    self.log(f"   Expected Croatian equivalent of 'don't have info' + 'contact host'", "FAIL")
+                    self.log(f"   Got: {fallback_hr_data.get('answer')}", "FAIL")
+            
+            # ===================================================================
+            # TEST 7: NO-HALLUCINATION verification — pricing question
+            # ===================================================================
+            self.log("\n--- Test 7: No-hallucination (pricing) ---")
+            
+            concierge_pricing = requests.post(
+                f"{BASE_URL}/public/properties/{PREMIUM_PROPERTY_ID}/concierge",
+                json={
+                    "message": "How much does the daily cleaning service cost?",
+                    "lang": "en",
+                    "sessionId": f"kb-pricing-{int(time.time())}"
+                },
+                timeout=30
+            )
+            
+            if self.assert_status(concierge_pricing, 200, "KB Test 7: No-hallucination pricing"):
+                pricing_data = concierge_pricing.json()
+                answer = pricing_data.get("answer", "").lower()
+                
+                # Should NOT contain invented prices (numbers with currency symbols)
+                has_price = any(char.isdigit() for char in answer) and any(sym in answer for sym in ["€", "$", "£", "kn", "eur"])
+                has_fallback = "don't have" in answer or "do not have" in answer or "don't know" in answer
+                
+                if has_fallback and not has_price:
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 7 - No hallucination, correct fallback", "PASS")
+                    self.log(f"   Answer: {pricing_data.get('answer')}", "INFO")
+                elif not has_price:
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 7 - No price invented (minor: fallback wording)", "PASS")
+                    self.log(f"   Answer: {pricing_data.get('answer')}", "INFO")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 7 - AI invented a price (hallucination)", "FAIL")
+                    self.log(f"   Answer: {pricing_data.get('answer')}", "FAIL")
+            
+            # ===================================================================
+            # TEST 8: Plan gating regression (FREE host returns 402)
+            # ===================================================================
+            self.log("\n--- Test 8: Plan gating regression (FREE host) ---")
+            
+            concierge_free = requests.post(
+                f"{BASE_URL}/public/properties/{free_property_id}/concierge",
+                json={
+                    "message": "What is the WiFi password?",
+                    "lang": "en",
+                    "sessionId": f"kb-free-{int(time.time())}"
+                },
+                timeout=10
+            )
+            
+            if self.assert_status(concierge_free, 402, "KB Test 8: FREE host concierge blocked"):
+                free_error = concierge_free.json()
+                if free_error.get("code") == "plan_required":
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 8 - Correct error code 'plan_required'", "PASS")
+                else:
+                    self.failed += 1
+                    self.log(f"❌ FAIL: KB Test 8 - Expected code 'plan_required', got {free_error.get('code')}", "FAIL")
+            
+            # ===================================================================
+            # TEST 9: Translation pipeline includes houseKnowledge
+            # ===================================================================
+            self.log("\n--- Test 9: Translation includes houseKnowledge ---")
+            
+            translate_response = requests.get(
+                f"{BASE_URL}/public/properties/{PREMIUM_PROPERTY_ID}/translate?lang=de",
+                timeout=30
+            )
+            
+            if self.assert_status(translate_response, 200, "KB Test 9: Translation endpoint"):
+                translate_data = translate_response.json()
+                translation = translate_data.get("translation", {})
+                
+                if "houseKnowledge" in translation:
+                    self.passed += 1
+                    self.log("✅ PASS: KB Test 9 - Translation includes houseKnowledge", "PASS")
+                    
+                    kb_translated = translation["houseKnowledge"]
+                    if isinstance(kb_translated, list) and len(kb_translated) > 0:
+                        self.passed += 1
+                        self.log(f"✅ PASS: KB Test 9 - houseKnowledge has {len(kb_translated)} translated items", "PASS")
+                        
+                        # Check if first item has title and content
+                        first_item = kb_translated[0]
+                        if "title" in first_item and "content" in first_item:
+                            self.passed += 1
+                            self.log("✅ PASS: KB Test 9 - KB items have title and content", "PASS")
+                            self.log(f"   Sample: {first_item.get('title')[:50]}", "INFO")
+                        else:
+                            self.failed += 1
+                            self.log("❌ FAIL: KB Test 9 - KB items missing title or content", "FAIL")
+                    else:
+                        self.failed += 1
+                        self.log("❌ FAIL: KB Test 9 - houseKnowledge array is empty", "FAIL")
+                else:
+                    self.failed += 1
+                    self.log("❌ FAIL: KB Test 9 - Translation missing houseKnowledge field", "FAIL")
+                    self.log(f"   Translation keys: {list(translation.keys())}", "FAIL")
+            
+        except Exception as e:
+            self.failed += 1
+            self.log(f"❌ FAIL: House Knowledge Base tests - {str(e)}", "FAIL")
+            import traceback
+            self.log(traceback.format_exc(), "FAIL")
+
     def run_all_tests(self):
         """Run all test suites"""
         self.log("=" * 80)
@@ -1196,6 +1549,7 @@ class TestRunner:
         self.test_delete_property()
         self.test_plan_gating()  # NEW: Plan gating tests
         self.test_ai_translation()  # NEW: AI translation tests
+        self.test_house_knowledge_base()  # NEW: House Knowledge Base tests
         
         # Print summary
         self.log("\n" + "=" * 80)

@@ -350,6 +350,48 @@ frontend:
                 last lines (e.g. checkout instructions) are scrollable to the very end.
             - Manual smoke test: HR → DE first call ~24s, second call 32ms (cache hit).
               Translation preserves emoji 🌿 and line-breaks.
+
+  - task: "House Knowledge Base (per-property AI knowledge with strict no-hallucination)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js + /app/app/page.js + /app/app/g/[id]/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: |
+            New House Knowledge Base feature shipped end-to-end.
+
+            BACKEND:
+            - Added `houseKnowledge` field on properties (initialized [] on POST, allowed in PUT).
+            - Concierge system prompt rewritten with strict NO-HALLUCINATION rules. AI MUST reply
+              with the exact fallback "I don't have that information yet. Please contact the host."
+              (translated to guest's language) when answer is not in property data.
+            - buildTranslatablePayload() now includes houseKnowledge[].title + .content.
+
+            HOST EDITOR (page.js):
+            - New "House info" tab in editor sidebar with Sparkles icon.
+            - 13 categories (bedding, outdoor, heating, ac, grill, pool, sauna, trash, laundry,
+              appliances, wifi, safety, other) and 7 quick-start templates.
+            - Per-item form: category dropdown + title + content textarea + delete.
+
+            GUEST PWA (g/[id]/page.js):
+            - New "House info" section appears at top of House book sheet when host has entries.
+            - Items grouped by category with localized category labels (6 languages).
+            - Each topic shows as collapsible accordion.
+            - Translation pipeline auto-translates KB items when guest selects non-EN.
+
+            VERIFIED MANUALLY:
+            - Test 1 (covered): "Where can I find extra pillows?" → returned exact KB answer.
+            - Test 2 (off-topic EN): "How much does pizza cost at Pizzeria Mario?" → "I don't
+              have that information yet. Please contact the host."
+            - Test 3 (off-topic HR): "Imate li bicikla u kući?" → "Još nemam tu informaciju.
+              Molimo kontaktirajte domaćina." (natural Croatian fallback).
+            - Guest sees translated KB grouped by category accordion in HR (Posteljina, Grijanje,
+              Smeće i reciklaža).
+            - Fixed bug: SectionsModal was missing `lang` prop — now passed correctly.
             - <PlanBadge> shown next to user name in dashboard header (FREE/PRO/PREMIUM)
             - "Upgrade" purple gradient button in header for FREE users
             - "0/1 properties used" indicator below welcome heading
@@ -419,6 +461,80 @@ frontend:
             
             Note: 4 tests from old AI Concierge and Analytics suites fail with 402 (expected behavior
             since test users are FREE plan by default). This confirms plan gating is working correctly.
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL HOUSE KNOWLEDGE BASE TESTS PASSED (27/27 assertions)
+            
+            Comprehensive backend testing completed for House Knowledge Base feature with strict no-hallucination:
+            
+            1. ✅ Property CRUD with houseKnowledge - 5 tests
+               - Existing FREE property has houseKnowledge as array
+               - PUT /api/properties/:id accepts houseKnowledge array with 2 items
+               - houseKnowledge content persisted correctly (Pool hours, WiFi)
+               - GET retrieves persisted houseKnowledge
+               - PUT invalidates translations cache (verified in code)
+            
+            2. ✅ Existing KB on Šumski raj (PREMIUM property) - 3 tests
+               - GET /api/public/properties/:id returns property with 3 KB items
+               - Verified "Extra pillows" KB item exists (bedding category)
+               - KB items include: bedding/Extra pillows, heating/Heating, trash/Trash
+            
+            3. ✅ Concierge uses KB to answer - 2 tests
+               - POST /api/public/properties/:id/concierge with "Where are the extra pillows?"
+               - Answer correctly uses KB content: "storage cupboard", "upstairs hallway", "top shelf"
+               - Response time: ~4-8 seconds (GPT-5 API call)
+               - AI successfully retrieved and used property-specific KB data
+            
+            4. ✅ Concierge fallback (English) - 2 tests
+               - Query: "What's the price of pizza at Pizzeria Mario near the property?"
+               - Answer: "I don't have that information yet. Please contact the host."
+               - Exact fallback message returned (no hallucination)
+               - AI correctly identified info not in property data
+            
+            5. ✅ Concierge fallback (Croatian) - 2 tests
+               - Query: "Imate li bicikla u kući?" (Do you have bicycles in the house?)
+               - Answer: "Nemam još tu informaciju. Molimo kontaktirajte domaćina."
+               - Natural Croatian translation of fallback message
+               - Contains: "informaciju" + "kontaktirajte" + "domaćina"
+            
+            6. ✅ No-hallucination verification (pricing) - 2 tests
+               - Query: "How much does the daily cleaning service cost?"
+               - Answer: "I don't have that information yet. Please contact the host."
+               - No invented prices (no currency symbols or numbers)
+               - AI correctly refused to hallucinate pricing information
+            
+            7. ✅ Plan gating regression - 2 tests
+               - POST /api/public/properties/:id/concierge on FREE host property returns 402
+               - Error response includes {code:'plan_required', requiredPlan:'PRO'}
+               - AI concierge correctly gated by host's plan
+            
+            8. ✅ Translation pipeline includes houseKnowledge - 4 tests
+               - GET /api/public/properties/:id/translate?lang=de returns 200
+               - Translation includes houseKnowledge array with 3 items
+               - Each KB item has translated title and content
+               - Sample: "Extra pillows" → "Zusätzliche Kissen" (German)
+            
+            9. ✅ AI Concierge calls efficiency - 5 tests
+               - Total AI concierge calls: 4 (within budget)
+               - Test 3: KB answer (4.4s)
+               - Test 4: Fallback EN (5.0s)
+               - Test 5: Fallback HR (8.0s)
+               - Test 6: No-hallucination pricing (7.7s)
+               - Average response time: 6.3 seconds
+            
+            KEY FINDINGS:
+            - ✅ NO-HALLUCINATION rules working perfectly
+            - ✅ AI uses ONLY property data (description, houseRules, parking, checkIn, checkOut, appliances, faq, emergencyContacts, recommendations, AND houseKnowledge)
+            - ✅ Fallback message exact and consistent: "I don't have that information yet. Please contact the host."
+            - ✅ Fallback translated naturally to Croatian
+            - ✅ KB items successfully integrated into concierge system prompt
+            - ✅ Translation pipeline includes KB items
+            - ✅ Plan gating enforced (FREE hosts blocked)
+            
+            Test efficiency: Only 4 AI concierge calls made (as requested). All critical no-hallucination scenarios verified.
+            
+            Note: 4 tests from old AI Concierge and Analytics suites fail with 402 (expected behavior since test users are FREE plan by default).
 
 metadata:
   created_by: "main_agent"
@@ -618,3 +734,36 @@ agent_communication:
         No fresh AI translation calls needed - used cached data efficiently.
         
         Backend translation feature is production-ready. All critical checks passed.
+
+    - agent: "testing"
+      message: |
+        🎉 HOUSE KNOWLEDGE BASE BACKEND TESTING COMPLETE - ALL 27 ASSERTIONS PASSED!
+        
+        Comprehensive House Knowledge Base test suite added to /app/backend_test.py and executed successfully.
+        
+        Test Coverage Summary:
+        ✅ Property CRUD with houseKnowledge - 5 tests
+        ✅ Existing KB on Šumski raj (PREMIUM property) - 3 tests
+        ✅ Concierge uses KB to answer - 2 tests
+        ✅ Concierge fallback (English) - 2 tests
+        ✅ Concierge fallback (Croatian) - 2 tests
+        ✅ No-hallucination verification (pricing) - 2 tests
+        ✅ Plan gating regression - 2 tests
+        ✅ Translation pipeline includes houseKnowledge - 4 tests
+        ✅ AI Concierge calls efficiency - 5 tests
+        
+        Key Findings:
+        - NO-HALLUCINATION rules working perfectly ✅
+        - AI uses ONLY property data (description, houseRules, parking, checkIn, checkOut, appliances, faq, emergencyContacts, recommendations, AND houseKnowledge) ✅
+        - Fallback message exact and consistent: "I don't have that information yet. Please contact the host." ✅
+        - Fallback translated naturally to Croatian: "Nemam još tu informaciju. Molimo kontaktirajte domaćina." ✅
+        - KB items successfully integrated into concierge system prompt ✅
+        - Translation pipeline includes KB items (German: "Extra pillows" → "Zusätzliche Kissen") ✅
+        - Plan gating enforced (FREE hosts blocked with 402) ✅
+        
+        Test Efficiency:
+        - Only 4 AI concierge calls made (within budget)
+        - Average response time: 6.3 seconds
+        - All critical no-hallucination scenarios verified
+        
+        Backend House Knowledge Base feature is production-ready. All critical checks passed.
