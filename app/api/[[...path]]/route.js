@@ -152,7 +152,33 @@ export async function GET(request, { params }) {
       // Ensure defaults
       user.plan = user.plan || 'FREE';
       user.is_admin = !!user.is_admin;
+      // Auto-downgrade expired trials (Founding Host PRO)
+      if ((user.plan === 'PRO' || user.plan === 'PREMIUM') && user.trialEndDate && !user.is_admin) {
+        const end = new Date(user.trialEndDate).getTime();
+        if (Date.now() > end && user.trialActive !== false) {
+          const downgradedAt = new Date().toISOString();
+          await db.collection('users').updateOne(
+            { id: user.id },
+            { $set: { plan: 'FREE', trialActive: false, downgradedAt } }
+          );
+          user.plan = 'FREE';
+          user.trialActive = false;
+          user.downgradedAt = downgradedAt;
+        }
+      }
       return json({ user });
+    }
+
+    // Public stats for the Founding Hosts beta limit display
+    if (path === 'founding-hosts/stats') {
+      const FOUNDING_LIMIT = 25;
+      const approved = await db.collection('beta_requests').countDocuments({ status: 'APPROVED' });
+      return json({
+        limit: FOUNDING_LIMIT,
+        approved,
+        remaining: Math.max(0, FOUNDING_LIMIT - approved),
+        full: approved >= FOUNDING_LIMIT,
+      });
     }
 
     // Admin: list users (with property counts + search)
@@ -360,16 +386,17 @@ export async function POST(request, { params }) {
       const email = (body.email || '').toString().trim().toLowerCase().slice(0, 200);
       const message = (body.message || '').toString().slice(0, 2000);
       const propertiesCount = (body.propertiesCount || body.properties || '').toString().slice(0, 50);
+      const location = (body.location || '').toString().trim().slice(0, 200);
       const plan = ['PRO', 'PREMIUM'].includes((body.plan || '').toUpperCase()) ? body.plan.toUpperCase() : 'PRO';
       if (!name) return err('Name is required', 400);
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Valid email is required', 400);
       const doc = {
         id: uuidv4(),
-        name, email, message, propertiesCount, plan,
+        name, email, message, propertiesCount, location, plan,
         source: (body.source || 'pricing').toString().slice(0, 60),
         userAgent: (request.headers.get('user-agent') || '').slice(0, 250),
         createdAt: new Date().toISOString(),
-        status: 'new',
+        status: 'NEW',
       };
       await db.collection('beta_requests').insertOne(doc);
       delete doc._id;
@@ -384,6 +411,10 @@ export async function POST(request, { params }) {
       const id = uuidv4();
       const adminEmails = (process.env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
       const isAdmin = adminEmails.includes(email.toLowerCase());
+      // If there's an APPROVED beta request waiting for this email, auto-activate the trial.
+      const pendingBeta = await db.collection('beta_requests').findOne({
+        email: email.toLowerCase(), status: 'APPROVED', pendingActivation: true,
+      });
       const user = {
         id,
         email: email.toLowerCase(),
@@ -392,10 +423,22 @@ export async function POST(request, { params }) {
         createdAt: new Date().toISOString(),
         lastLoginAt: new Date().toISOString(),
         provider: 'password',
-        plan: 'FREE',
+        plan: pendingBeta ? (pendingBeta.plan || 'PRO') : 'FREE',
         is_admin: isAdmin,
       };
+      if (pendingBeta) {
+        user.foundingHost = true;
+        user.trialActive = true;
+        user.trialStartDate = pendingBeta.trialStartDate || new Date().toISOString();
+        user.trialEndDate = pendingBeta.trialEndDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      }
       await db.collection('users').insertOne(user);
+      if (pendingBeta) {
+        await db.collection('beta_requests').updateOne(
+          { id: pendingBeta.id },
+          { $set: { pendingActivation: false, userId: id, activatedAt: new Date().toISOString() } }
+        );
+      }
       const token = signToken({ id, email: user.email });
       return json({ token, user: { id, email: user.email, name: user.name, plan: user.plan, is_admin: user.is_admin } });
     }
@@ -669,7 +712,7 @@ export async function PUT(request, { params }) {
     const u = getAuthUser(request);
     if (!u) return err('Unauthorized', 401);
 
-    // Admin: update user plan / admin status
+    // Admin: update user plan / admin status / internal notes / trial dates
     const adminUserMatch = path.match(/^admin\/users\/([^/]+)$/);
     if (adminUserMatch) {
       const me = await db.collection('users').findOne({ id: u.id });
@@ -685,11 +728,77 @@ export async function PUT(request, { params }) {
         if (targetId === me.id && body.is_admin === false) return err('You cannot demote yourself', 400);
         updates.is_admin = !!body.is_admin;
       }
+      if (body.notes !== undefined) {
+        updates.notes = String(body.notes || '').slice(0, 5000);
+      }
+      // Manual trial activation (admin can set/extend/clear trial dates)
+      if (body.trialDays !== undefined) {
+        const days = parseInt(body.trialDays, 10);
+        if (Number.isNaN(days) || days < 0 || days > 3650) return err('Invalid trial duration', 400);
+        if (days === 0) {
+          updates.trialStartDate = null;
+          updates.trialEndDate = null;
+          updates.trialActive = false;
+        } else {
+          const start = new Date();
+          const end = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+          updates.trialStartDate = start.toISOString();
+          updates.trialEndDate = end.toISOString();
+          updates.trialActive = true;
+        }
+      }
       if (Object.keys(updates).length === 0) return err('No updates', 400);
       const r = await db.collection('users').updateOne({ id: targetId }, { $set: updates });
       if (!r.matchedCount) return err('User not found', 404);
       const updated = await db.collection('users').findOne({ id: targetId }, { projection: { password: 0, _id: 0 } });
       return json({ user: updated });
+    }
+
+    // Admin: update beta request (status NEW/APPROVED/REJECTED). When APPROVED, upgrade matching user to PRO with 30-day trial.
+    const adminBetaMatch = path.match(/^admin\/beta-requests\/([^/]+)$/);
+    if (adminBetaMatch) {
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.is_admin) return err('Forbidden — admin access only', 403);
+      const reqId = adminBetaMatch[1];
+      const target = await db.collection('beta_requests').findOne({ id: reqId });
+      if (!target) return err('Beta request not found', 404);
+      const newStatus = (body.status || '').toString().toUpperCase();
+      if (!['NEW', 'APPROVED', 'REJECTED'].includes(newStatus)) return err('Invalid status', 400);
+      const setDoc = {
+        status: newStatus,
+        decidedAt: new Date().toISOString(),
+        decidedBy: me.email,
+      };
+      if (body.adminNotes !== undefined) setDoc.adminNotes = String(body.adminNotes || '').slice(0, 5000);
+      let upgraded = null;
+      if (newStatus === 'APPROVED') {
+        // Find user by email; if exists upgrade. If not, just mark as approved (will activate when they register).
+        const existing = await db.collection('users').findOne({ email: target.email.toLowerCase() });
+        const start = new Date();
+        const end = new Date(start.getTime() + 30 * 24 * 60 * 60 * 1000);
+        if (existing) {
+          await db.collection('users').updateOne(
+            { id: existing.id },
+            { $set: {
+              plan: target.plan || 'PRO',
+              trialStartDate: start.toISOString(),
+              trialEndDate: end.toISOString(),
+              trialActive: true,
+              foundingHost: true,
+            }}
+          );
+          upgraded = { id: existing.id, email: existing.email, plan: target.plan || 'PRO' };
+          setDoc.userId = existing.id;
+        } else {
+          // Mark for activation on register — registration handler should pick this up.
+          setDoc.pendingActivation = true;
+        }
+        setDoc.trialStartDate = start.toISOString();
+        setDoc.trialEndDate = end.toISOString();
+      }
+      await db.collection('beta_requests').updateOne({ id: reqId }, { $set: setDoc });
+      const updated = await db.collection('beta_requests').findOne({ id: reqId }, { projection: { _id: 0 } });
+      return json({ request: updated, upgraded });
     }
 
     const propMatch = path.match(/^properties\/([^/]+)$/);
@@ -741,6 +850,49 @@ export async function DELETE(request, { params }) {
       if (!r.deletedCount) return err('Not found', 404);
       return json({ ok: true });
     }
+
+    // Admin: delete a user and cascade-delete their data
+    const adminUserMatch = path.match(/^admin\/users\/([^/]+)$/);
+    if (adminUserMatch) {
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.is_admin) return err('Forbidden — admin access only', 403);
+      const targetId = adminUserMatch[1];
+      if (targetId === me.id) return err('You cannot delete your own account', 400);
+      const target = await db.collection('users').findOne({ id: targetId });
+      if (!target) return err('User not found', 404);
+      // Find all properties owned by user (we'll cascade-delete events too)
+      const props = await db.collection('properties').find({ hostId: targetId }, { projection: { id: 1 } }).toArray();
+      const propIds = props.map(p => p.id);
+      const summary = { propertiesDeleted: 0, eventsDeleted: 0, betaRequestsDeleted: 0 };
+      if (propIds.length) {
+        const propRes = await db.collection('properties').deleteMany({ hostId: targetId });
+        summary.propertiesDeleted = propRes.deletedCount;
+        // events collection (if it exists) keyed by propertyId
+        if ((await db.listCollections({ name: 'events' }).toArray()).length) {
+          const evRes = await db.collection('events').deleteMany({ propertyId: { $in: propIds } });
+          summary.eventsDeleted = evRes.deletedCount;
+        }
+      }
+      // Delete beta_requests linked to this user (by userId or email)
+      const betaRes = await db.collection('beta_requests').deleteMany({
+        $or: [{ userId: targetId }, { email: target.email }],
+      });
+      summary.betaRequestsDeleted = betaRes.deletedCount;
+      // Finally remove the user
+      await db.collection('users').deleteOne({ id: targetId });
+      return json({ ok: true, deleted: target.email, summary });
+    }
+
+    // Admin: delete a beta request
+    const adminBetaMatch = path.match(/^admin\/beta-requests\/([^/]+)$/);
+    if (adminBetaMatch) {
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.is_admin) return err('Forbidden — admin access only', 403);
+      const r = await db.collection('beta_requests').deleteOne({ id: adminBetaMatch[1] });
+      if (!r.deletedCount) return err('Not found', 404);
+      return json({ ok: true });
+    }
+
     return err('Route not found', 404);
   } catch (e) {
     return err(e.message || 'Server error', 500);

@@ -36,12 +36,13 @@ export default function BetaRequestModal({
     name: defaultName,
     email: defaultEmail,
     propertiesCount: '',
+    location: '',
     message: '',
   })
 
   const reset = () => {
     setDone(false)
-    setForm({ name: defaultName, email: defaultEmail, propertiesCount: '', message: '' })
+    setForm({ name: defaultName, email: defaultEmail, propertiesCount: '', location: '', message: '' })
   }
 
   const handleClose = () => {
@@ -124,14 +125,25 @@ export default function BetaRequestModal({
                     />
                   </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">How many properties do you manage?</Label>
-                  <Input
-                    value={form.propertiesCount}
-                    onChange={(e) => setForm({ ...form, propertiesCount: e.target.value })}
-                    placeholder="e.g. 3 villas in Istria"
-                    className="rounded-xl"
-                  />
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">How many properties do you manage?</Label>
+                    <Input
+                      value={form.propertiesCount}
+                      onChange={(e) => setForm({ ...form, propertiesCount: e.target.value })}
+                      placeholder="e.g. 3"
+                      className="rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Location</Label>
+                    <Input
+                      value={form.location}
+                      onChange={(e) => setForm({ ...form, location: e.target.value })}
+                      placeholder="e.g. Istria, Croatia"
+                      className="rounded-xl"
+                    />
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs">Anything we should know? (optional)</Label>

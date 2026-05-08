@@ -623,6 +623,184 @@ test_plan:
           agent: "main"
           comment: "Analytics endpoint now returns topQuestions[] from concierge_query events meta. Verified rendering in dashboard."
 
+  - task: "Beta request with location field"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ POST /api/beta-request now accepts location field (5 tests passed)
+            - Location field preserved in response: "Istria, Croatia"
+            - Status defaults to 'NEW' (uppercase)
+            - Plan validation working (PRO/PREMIUM preserved, invalid defaults to PRO)
+            - All validation rules working (name required, email required + regex)
+
+  - task: "Founding hosts stats endpoint (public)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ GET /api/founding-hosts/stats (public, no auth) - 7 tests passed
+            - Returns {limit: 25, approved: N, remaining: 25-N, full: bool}
+            - Approved count based on beta_requests where status='APPROVED'
+            - Remaining calculation correct: max(0, limit - approved)
+            - Public endpoint accessible without authentication
+
+  - task: "Auth/me auto-downgrade expired trials"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ GET /api/auth/me auto-downgrades expired trials - 5 tests passed
+            - User with expired trial (trialEndDate in past) auto-downgraded to FREE
+            - trialActive set to false
+            - downgradedAt timestamp set correctly
+            - Only downgrades if !is_admin (admins exempt from auto-downgrade)
+            - Database updated correctly and response includes all fields
+            
+            MINOR FIX APPLIED: Added downgradedAt to response object (was only in DB update)
+
+  - task: "Admin beta request approval/rejection"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ PUT /api/admin/beta-requests/:id - 24 tests passed
+            
+            APPROVED status (new user):
+            - Status updated to APPROVED, decidedAt and decidedBy set correctly
+            - upgraded: null when user doesn't exist yet
+            - pendingActivation flag set with trialStartDate/trialEndDate (+30 days)
+            - New user registration auto-activates: plan=PRO, foundingHost=true, trialActive=true
+            - Trial dates transferred from beta request to user
+            
+            APPROVED status (existing user):
+            - Existing user immediately upgraded to PRO with 30-day trial
+            - Response includes upgraded: {id, email, plan}
+            - trialActive=true, trialStartDate/trialEndDate set correctly
+            - foundingHost flag set
+            
+            REJECTED status:
+            - Status updated to REJECTED, decidedAt and decidedBy set
+            - adminNotes field preserved
+            - No user upgrade happens
+            - upgraded: null in response
+
+  - task: "Admin user updates (notes, trialDays)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ PUT /api/admin/users/:id - 13 tests passed
+            
+            Notes field:
+            - Admin can add/update notes field (up to 5000 chars)
+            - Notes visible in GET /api/admin/users response
+            
+            Trial management (trialDays):
+            - trialDays=30: sets trialStartDate (now), trialEndDate (+30 days), trialActive=true
+            - trialEndDate calculation correct (~30 days from now)
+            - trialDays=0: clears trialStartDate, trialEndDate, sets trialActive=false
+            - Works in combination with plan updates
+            
+            Plan updates:
+            - Admin can change user plan (FREE/PRO/PREMIUM)
+            - is_admin flag updates working
+            - Self-demotion protection: admin cannot demote themselves
+
+  - task: "Admin user cascade delete"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ DELETE /api/admin/users/:id - 13 tests passed
+            
+            Cascade delete functionality:
+            - Deletes user and all associated data
+            - Response includes summary: {propertiesDeleted, eventsDeleted, betaRequestsDeleted}
+            - Properties owned by user deleted from properties collection
+            - Events linked to user's properties deleted from events collection
+            - Beta requests linked to user (by userId or email) deleted
+            - User verified gone from GET /api/admin/users
+            - Deleted properties return 404 on public fetch
+            
+            Security:
+            - Self-protection: admin cannot delete own account (400 error)
+            - Auth required: 401 without token
+            - Admin required: 403 for non-admin users
+
+  - task: "Admin beta request delete"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ DELETE /api/admin/beta-requests/:id - 3 tests passed
+            - Admin can delete beta requests
+            - Returns {ok: true} on success
+            - 403 for non-admin users
+            - 401 without authentication
+
+  - task: "Admin users list with new fields (regression)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ GET /api/admin/users regression check - 8 tests passed
+            - Returns users array with all standard fields
+            - New fields supported: notes, foundingHost, trialEndDate, trialActive, trialStartDate
+            - Each user includes: id, email, name, plan, is_admin, propertyCount, createdAt, lastLoginAt
+            - Stats object includes: total, FREE, PRO, PREMIUM, admins, totalProperties
+            - Search functionality working (by email or name)
+            - No regressions from new admin features
+
+
 agent_communication:
     - agent: "main"
       message: |
@@ -844,3 +1022,76 @@ agent_communication:
         Note: Admin success path (GET with admin credentials) not tested as no admin password available in test environment.
         
         Backend Beta Access Request feature is production-ready. All critical checks passed.
+
+    - agent: "testing"
+      message: |
+        🎉 ADMIN/BETA FEATURES TESTING COMPLETE - ALL 87 TESTS PASSED!
+        
+        Comprehensive test suite for new admin/beta features created at /app/test_admin_beta_features.py and executed successfully.
+        
+        Test Coverage Summary:
+        ✅ POST /api/beta-request with location field (5 tests)
+        ✅ GET /api/founding-hosts/stats public endpoint (7 tests)
+        ✅ GET /api/auth/me auto-downgrade expired trials (5 tests)
+        ✅ PUT /api/admin/beta-requests/:id APPROVED - new user (14 tests)
+        ✅ PUT /api/admin/beta-requests/:id APPROVED - existing user (8 tests)
+        ✅ PUT /api/admin/beta-requests/:id REJECTED (5 tests)
+        ✅ PUT /api/admin/users/:id with notes (3 tests)
+        ✅ PUT /api/admin/users/:id with trialDays (10 tests)
+        ✅ DELETE /api/admin/users/:id cascade delete (11 tests)
+        ✅ DELETE /api/admin/users/:id self-protection (2 tests)
+        ✅ DELETE /api/admin/users/:id without admin auth (2 tests)
+        ✅ DELETE /api/admin/beta-requests/:id (3 tests)
+        ✅ GET /api/admin/users regression with new fields (8 tests)
+        
+        Key Features Verified:
+        
+        1. Beta Request Location Field:
+           - Location field now accepted and preserved in beta requests
+           - Status defaults to 'NEW' (uppercase)
+           - Plan validation working correctly
+        
+        2. Founding Hosts Stats:
+           - Public endpoint returns limit (25), approved count, remaining, and full flag
+           - Counts beta_requests where status='APPROVED'
+           - No authentication required
+        
+        3. Trial Auto-Downgrade:
+           - Users with expired trials automatically downgraded to FREE on /auth/me
+           - trialActive set to false, downgradedAt timestamp set
+           - Admins exempt from auto-downgrade
+           - MINOR FIX APPLIED: Added downgradedAt to response object
+        
+        4. Beta Request Approval Flow:
+           - NEW USER: Sets pendingActivation flag, trial dates; auto-activates on registration
+           - EXISTING USER: Immediately upgrades to PRO with 30-day trial
+           - Both flows set foundingHost=true, trialActive=true
+           - REJECTED status updates correctly without user upgrade
+        
+        5. Admin User Management:
+           - Notes field: Admin can add internal notes (up to 5000 chars)
+           - Trial management: trialDays parameter sets/clears trial dates
+           - Plan updates: Admin can change user plans (FREE/PRO/PREMIUM)
+           - Self-demotion protection working
+        
+        6. Cascade Delete:
+           - DELETE user removes: user, properties, events, beta_requests
+           - Response includes detailed summary of deleted items
+           - Self-protection: admin cannot delete own account (400)
+           - Auth protection: 401 without token, 403 for non-admin
+        
+        7. Beta Request Delete:
+           - Admin can delete beta requests
+           - Proper auth protection (401/403)
+        
+        8. Regression Testing:
+           - GET /api/admin/users returns all new fields correctly
+           - Stats object includes plan counts and totals
+           - No regressions from new features
+        
+        Test Cleanup:
+        - All test users and data cleaned up
+        - freetest@staypilot.app reverted to: is_admin=false, plan=FREE, no trial
+        
+        Backend admin/beta features are production-ready. All critical checks passed.
+

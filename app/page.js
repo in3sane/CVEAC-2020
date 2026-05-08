@@ -515,16 +515,20 @@ function Pricing({ onAuth, openBeta }) {
 
 /* ---------------- Founding Hosts (Beta program) ---------------- */
 function FoundingHosts({ onAuth, openBeta }) {
+  const [stats, setStats] = useState({ limit: 25, approved: 0, remaining: 25, full: false })
+  useEffect(() => {
+    api('founding-hosts/stats').then(setStats).catch(() => {})
+  }, [])
   const benefits = [
     { icon: Crown, title: 'Free PRO access during beta' },
     { icon: Zap, title: 'Early access to new AI features' },
     { icon: MessageCircle, title: 'Direct feedback influence' },
     { icon: ShieldCheck, title: 'Priority support' },
   ]
+  const pct = Math.min(100, Math.round((stats.approved / Math.max(1, stats.limit)) * 100))
   return (
     <section id="founding-hosts" className="container py-24 md:py-28 scroll-mt-20">
       <div className="relative rounded-[2.5rem] overflow-hidden border border-amber-300/20 bg-gradient-to-br from-amber-500/[0.08] via-zinc-950 to-rose-500/[0.06] px-6 md:px-16 py-16 md:py-20">
-        {/* Glow accents */}
         <div aria-hidden className="pointer-events-none absolute inset-0">
           <div className="absolute -top-20 -left-10 h-72 w-72 rounded-full bg-amber-400/15 blur-3xl" />
           <div className="absolute -bottom-20 -right-10 h-80 w-80 rounded-full bg-rose-400/10 blur-3xl" />
@@ -533,14 +537,32 @@ function FoundingHosts({ onAuth, openBeta }) {
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/30 bg-amber-300/10 text-amber-200 px-3 py-1 text-[11px] font-semibold tracking-wider uppercase mb-5">
               <Sparkles className="h-3 w-3" />
-              Limited beta · 50 hosts
+              Limited beta · First {stats.limit} hosts
             </div>
             <h2 className="font-display text-4xl md:text-5xl tracking-tight">
               Become a <span className="bg-gradient-to-r from-amber-200 via-rose-200 to-amber-200 bg-clip-text text-transparent">Founding Host</span>
             </h2>
             <p className="mt-5 text-zinc-300 text-lg max-w-xl">
-              Join the first group of hosts testing StayPilot and receive <strong>FREE PRO access during beta</strong>. Help shape the future of vacation rental hospitality.
+              Limited beta access available for the first <strong>{stats.limit} hosts</strong>. Founding Hosts receive <strong>FREE PRO access during beta</strong> and help shape the future of vacation rental hospitality.
             </p>
+
+            {/* Live counter */}
+            <div className="mt-7 max-w-md">
+              <div className="flex items-center justify-between text-xs text-zinc-400 mb-2">
+                <span>{stats.approved} of {stats.limit} spots taken</span>
+                <span className="text-amber-200 font-semibold">
+                  {stats.full ? 'Beta full — join waitlist' : `${stats.remaining} spots remaining`}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-white/[0.05] overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${pct}%` }}
+                  transition={{ duration: 1.2, ease: 'easeOut' }}
+                  className="h-full bg-gradient-to-r from-amber-300 to-rose-200"
+                />
+              </div>
+            </div>
 
             <div className="mt-8 flex flex-wrap gap-3">
               <Button
@@ -549,7 +571,7 @@ function FoundingHosts({ onAuth, openBeta }) {
                 className="rounded-full bg-gradient-to-r from-amber-300 to-rose-200 hover:opacity-95 text-zinc-900 font-semibold border-0"
               >
                 <Sparkles className="h-4 w-4 mr-2" />
-                Get Early Access
+                {stats.full ? 'Join waitlist' : 'Get Early Access'}
               </Button>
               <Button
                 size="lg"
