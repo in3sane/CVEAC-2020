@@ -14,30 +14,33 @@ import { Button } from '@/components/ui/button'
 const FEATURES = {
   FREE: [
     { ok: true, text: '1 property' },
-    { ok: true, text: 'Up to 3 photos per property' },
-    { ok: true, text: 'Up to 5 recommendations per category' },
-    { ok: true, text: 'QR code & guest page (English)' },
-    { ok: false, text: 'AI Concierge (24/7 chat)' },
+    { ok: true, text: 'QR code & guest mobile experience' },
+    { ok: true, text: 'Basic guest guide' },
+    { ok: true, text: 'Basic AI concierge' },
+    { ok: true, text: 'Local recommendations' },
+    { ok: false, text: 'Unlimited AI concierge' },
     { ok: false, text: 'AI smart suggestions (Google Maps)' },
     { ok: false, text: 'Analytics dashboard' },
     { ok: false, text: 'Multilingual guest experience (6 languages)' },
     { ok: false, text: 'Unlimited photos & uploads' },
   ],
   PRO: [
-    { ok: true, text: 'Unlimited properties' },
-    { ok: true, text: 'Unlimited photos & uploads' },
-    { ok: true, text: 'Unlimited recommendations' },
-    { ok: true, text: 'AI Concierge (24/7 chat)' },
+    { ok: true, text: 'Up to 5 properties' },
+    { ok: true, text: 'Unlimited AI concierge' },
     { ok: true, text: 'AI smart suggestions (Google Maps)' },
+    { ok: true, text: 'Multilingual support' },
     { ok: true, text: 'Analytics dashboard' },
-    { ok: true, text: 'Multilingual guest experience' },
-    { ok: false, text: 'Custom branding' },
+    { ok: true, text: 'Custom branding' },
+    { ok: true, text: 'Priority support' },
   ],
   PREMIUM: [
-    { ok: true, text: 'Everything in Pro' },
-    { ok: true, text: 'Custom branding (logo & colors)' },
-    { ok: true, text: 'Priority AI responses' },
-    { ok: true, text: 'Priority email support' },
+    { ok: true, text: 'Unlimited properties' },
+    { ok: true, text: 'White-label PWA' },
+    { ok: true, text: 'Advanced analytics' },
+    { ok: true, text: 'Team management' },
+    { ok: true, text: 'Auto-translations' },
+    { ok: true, text: 'Dedicated support' },
+    { ok: true, text: 'Future premium AI features' },
   ],
 }
 
@@ -46,7 +49,7 @@ const TIERS = [
     key: 'FREE',
     name: 'Free',
     price: '€0',
-    sub: 'forever',
+    sub: 'Free forever',
     icon: Lock,
     accent: 'from-zinc-300 to-zinc-200 dark:from-zinc-700 dark:to-zinc-800',
     text: 'text-zinc-900 dark:text-zinc-100',
@@ -54,8 +57,9 @@ const TIERS = [
   {
     key: 'PRO',
     name: 'Pro',
-    price: '€9',
+    price: '€9.99',
     sub: 'per month',
+    tagline: 'Early adopter pricing',
     icon: Sparkles,
     accent: 'from-violet-500 to-fuchsia-500',
     text: 'text-white',
@@ -64,7 +68,7 @@ const TIERS = [
   {
     key: 'PREMIUM',
     name: 'Premium',
-    price: '€29',
+    price: '€19.99',
     sub: 'per month',
     icon: Crown,
     accent: 'from-amber-400 to-orange-500',
@@ -149,6 +153,12 @@ export default function UpgradeModal({
                     <span className="font-display text-3xl font-bold">{t.price}</span>
                     <span className="text-xs text-muted-foreground">{t.sub}</span>
                   </div>
+                  {t.tagline && (
+                    <div className="mt-2 inline-flex items-center gap-1 self-start rounded-full bg-violet-500/10 border border-violet-500/30 text-violet-700 dark:text-violet-300 text-[10px] tracking-wide px-2 py-0.5">
+                      <Sparkles className="h-2.5 w-2.5" />
+                      {t.tagline}
+                    </div>
+                  )}
                   <ul className="mt-5 space-y-2">
                     {features.map((f, i) => (
                       <li key={i} className="flex items-start gap-2 text-sm">

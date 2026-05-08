@@ -396,29 +396,81 @@ function LiveDemo() {
 
 function Pricing({ onAuth }) {
   const plans = [
-    { name: 'Free', price: '€0', sub: 'forever', features: ['1 property', 'QR code', 'Basic guest page', 'Up to 10 AI queries/mo'], cta: 'Start free', accent: false },
-    { name: 'Pro', price: '€19', sub: '/month', features: ['Up to 5 properties', 'AI concierge unlimited', 'Local guide + AI suggestions', 'Custom branding', 'Priority support'], cta: 'Go Pro', accent: true, badge: 'Most popular' },
-    { name: 'Premium', price: '€49', sub: '/month', features: ['Unlimited properties', 'White-label PWA', 'Auto-translation cache', 'Advanced analytics', 'Dedicated success manager'], cta: 'Talk to us', accent: false },
+    {
+      name: 'Free',
+      price: '€0',
+      sub: 'Free forever',
+      features: [
+        '1 property',
+        'QR code',
+        'Basic guest guide',
+        'Basic AI concierge',
+        'Local recommendations',
+        'Guest mobile experience',
+      ],
+      cta: 'Start free',
+      accent: false,
+    },
+    {
+      name: 'Pro',
+      price: '€9.99',
+      sub: '/month',
+      tagline: 'Early adopter pricing',
+      features: [
+        'Up to 5 properties',
+        'Unlimited AI concierge',
+        'Local guide + AI suggestions',
+        'Multilingual support',
+        'Analytics',
+        'Custom branding',
+        'Priority support',
+      ],
+      cta: 'Go Pro',
+      accent: true,
+      badge: 'Most popular',
+    },
+    {
+      name: 'Premium',
+      price: '€19.99',
+      sub: '/month',
+      features: [
+        'Unlimited properties',
+        'White-label PWA',
+        'Advanced analytics',
+        'Team management',
+        'Auto-translations',
+        'Dedicated support',
+        'Future premium AI features',
+      ],
+      cta: 'Contact us',
+      accent: false,
+    },
   ]
   return (
     <section id="pricing" className="container py-24 md:py-32 scroll-mt-20">
       <div className="text-center max-w-2xl mx-auto">
         <SectionLabel>Pricing</SectionLabel>
         <h2 className="font-display text-4xl md:text-6xl tracking-tight">Simple plans, premium results.</h2>
-        <p className="mt-5 text-zinc-400 text-lg">Start free. Upgrade when you have more properties.</p>
+        <p className="mt-5 text-zinc-400 text-lg">Start free. Upgrade anytime as your rentals grow.</p>
       </div>
       <div className="mt-14 grid md:grid-cols-3 gap-5 max-w-5xl mx-auto">
         {plans.map((p, i) => (
           <motion.div key={i} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.08 }}
-            className={`relative rounded-3xl p-8 border transition ${p.accent ? 'border-amber-300/30 bg-gradient-to-b from-amber-300/10 to-transparent shadow-2xl shadow-amber-500/10' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.04]'}`}>
+            className={`relative rounded-3xl p-8 border transition flex flex-col ${p.accent ? 'border-amber-300/30 bg-gradient-to-b from-amber-300/10 to-transparent shadow-2xl shadow-amber-500/10' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.04]'}`}>
             {p.badge && (
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-amber-300 to-rose-200 text-zinc-900 text-xs font-semibold px-3 py-1 rounded-full">{p.badge}</div>
+              <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-amber-300 to-rose-200 text-zinc-900 text-[11px] font-semibold tracking-wide px-3 py-1 rounded-full">{p.badge}</div>
             )}
             <div className="font-display text-2xl tracking-tight">{p.name}</div>
             <div className="mt-4 flex items-baseline gap-1">
               <span className="font-display text-5xl tracking-tight">{p.price}</span>
               <span className="text-zinc-500 text-sm">{p.sub}</span>
             </div>
+            {p.tagline && (
+              <div className="mt-2 inline-flex items-center gap-1.5 self-start rounded-full bg-amber-300/10 border border-amber-300/30 text-amber-200 text-[11px] tracking-wide px-2.5 py-0.5">
+                <Sparkles className="h-3 w-3" />
+                {p.tagline}
+              </div>
+            )}
             <ul className="mt-7 space-y-2.5 text-sm">
               {p.features.map((f, j) => (
                 <li key={j} className="flex gap-2 text-zinc-300">
@@ -432,7 +484,7 @@ function Pricing({ onAuth }) {
           </motion.div>
         ))}
       </div>
-      <p className="text-center text-xs text-zinc-500 mt-8">All plans include AI concierge, multilingual support, and unlimited guest visits.</p>
+      <p className="text-center text-xs text-zinc-500 mt-8">Start free. Upgrade anytime as your rentals grow.</p>
     </section>
   )
 }
