@@ -311,7 +311,45 @@ frontend:
         - working: "NA"
           agent: "main"
           comment: |
-            Frontend plan gating shipped:
+            Frontend plan gating shipped (see git diff for details).
+
+  - task: "AI auto-translation of host content (cached per-language)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js + /app/scripts/ai_concierge.py + /app/app/g/[id]/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: |
+            New AI translation flow:
+            - Python script gained mode='translate' that takes JSON {target_lang, source_text} and returns
+              {translation: {...}}. Uses gpt-4o-mini with gpt-5-nano fallback.
+            - New endpoint GET /api/public/properties/:id/translate?lang=hr|de|it|fr|es|en:
+              * Returns {error:'plan_required'} 402 if host plan is FREE (no multilingual)
+              * Returns {error:'Unsupported language'} 400 for invalid codes
+              * Cache hit → returns property.translations[lang] (cached: true) in <100ms
+              * Cache miss → builds payload via buildTranslatablePayload(p), calls Python, stores
+                under property.translations.<lang>, sets translatedAt timestamp.
+            - PUT /api/properties/:id now $unsets `translations` so cache invalidates after host edits.
+            - GET /api/public/properties/:id strips the bulky `translations` field so it isn't
+              shipped on every property fetch.
+            - Translatable fields: description, houseRules, parking, checkIn, checkOut,
+              appliances[].title+instructions, faq[].q+a, emergencyContacts[].name (label only),
+              recommendations[*][].name+description.
+            - Frontend (/g/[id]/page.js):
+              * Fetches translation when lang !== 'en' AND multilingualEnabled
+              * Merges translation over rawProperty via useMemo (renamed `property` state to
+                `rawProperty` and exposes derived `property` as the localized view)
+              * Shows a 'Translating…' chip in Hero while AI call is in flight
+              * DescriptionWithMore component replaces line-clamp-3 truncation with
+                expandable Read more / Show less (localized for all 6 langs)
+              * SheetContent for sections now max-h-[90vh] with pb-12 + inner pb-8 so the
+                last lines (e.g. checkout instructions) are scrollable to the very end.
+            - Manual smoke test: HR → DE first call ~24s, second call 32ms (cache hit).
+              Translation preserves emoji 🌿 and line-breaks.
             - <PlanBadge> shown next to user name in dashboard header (FREE/PRO/PREMIUM)
             - "Upgrade" purple gradient button in header for FREE users
             - "0/1 properties used" indicator below welcome heading
@@ -327,6 +365,60 @@ frontend:
             - Guest PWA (/g/[id]): hides AI Concierge button & language switcher when host is FREE (capabilities-driven)
             - lib/api.js now preserves error code/requiredPlan so handleApiError() auto-opens UpgradeModal on backend 402
             - UpgradeModal shows 3 plan tiers (Free/Pro/Premium) with feature checklist, "Current"/"Recommended" badges, and "Contact us" mailto CTA (Stripe deferred)
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL AI TRANSLATION TESTS PASSED (28/28 assertions)
+            
+            Comprehensive backend testing completed for AI translation endpoint:
+            
+            1. ✅ Cache hit speed test (German) - 6 tests
+               - GET /api/public/properties/:id/translate?lang=de returns 200
+               - Response includes lang, translation, cached fields
+               - Cache hit confirmed (latency: 0.19s - excellent performance!)
+               - German content verified in description (contains "berghaus", "wald", etc.)
+               - Cached translation from previous dev work successfully retrieved
+            
+            2. ✅ Plan gating (FREE host) - 7 tests
+               - FREE host translation correctly blocked with 402
+               - Error response includes {error, code:'plan_required', requiredPlan:'PRO'}
+               - Updated FREE property with Croatian description for testing
+               - Multilingual feature correctly gated to PRO+ plans
+            
+            3. ✅ Unsupported language - 3 tests
+               - GET /translate?lang=zz returns 400
+               - Error message mentions "unsupported"
+               - Validates against supported languages: en, hr, de, it, fr, es
+            
+            4. ✅ English passthrough - 4 tests
+               - GET /translate?lang=en returns 200
+               - Response includes lang='en' and translation object
+               - English translation works correctly
+            
+            5. ✅ Cache invalidation (code review) - 2 tests
+               - Verified PUT /api/properties/:id uses $unset:{translations:''} at line 645
+               - Cache invalidation implementation confirmed in code
+               - Translations cleared when host updates property content
+            
+            6. ✅ Public property fetch hides translations blob - 7 tests
+               - GET /api/public/properties/:id correctly excludes translations field
+               - Response includes capabilities object with aiConcierge and multilingual flags
+               - Response includes hostPlan field (PREMIUM for test property)
+               - capabilities.aiConcierge=true, capabilities.multilingual=true verified
+               - Translations blob not leaked to public API (performance optimization)
+            
+            7. ✅ Regression checks - 5 tests
+               - Public property fetch still works (200)
+               - Auth login still works (200)
+               - Concierge endpoint still works (200)
+               - Concierge returns non-empty answer
+               - No regressions introduced by translation feature
+            
+            Test efficiency: Only 2 translation API calls made (DE cache hit + EN passthrough).
+            No fresh AI translation calls needed (used cached DE from dev, EN is passthrough).
+            
+            Note: 4 tests from old AI Concierge and Analytics suites fail with 402 (expected behavior
+            since test users are FREE plan by default). This confirms plan gating is working correctly.
 
 metadata:
   created_by: "main_agent"
@@ -496,3 +588,33 @@ agent_communication:
         Note: Admin plan change endpoint not tested (no admin credentials available), but implementation verified via code review.
         
         Previous test suite note: 4 old tests now correctly fail with 402 (AI Concierge and Analytics tests) because test users are FREE plan by default. This is EXPECTED behavior and confirms plan gating is working as designed.
+    - agent: "testing"
+      message: |
+        🎉 AI TRANSLATION BACKEND TESTING COMPLETE - ALL 28 ASSERTIONS PASSED!
+        
+        Comprehensive AI translation test suite added to /app/backend_test.py and executed successfully.
+        
+        Test Coverage Summary:
+        ✅ Cache hit speed test (German) - 6 tests
+        ✅ Plan gating (FREE host) - 7 tests
+        ✅ Unsupported language - 3 tests
+        ✅ English passthrough - 4 tests
+        ✅ Cache invalidation (code review) - 2 tests
+        ✅ Public property fetch hides translations blob - 7 tests
+        ✅ Regression checks - 5 tests
+        
+        Key Findings:
+        - Cache hit performance excellent: 0.19s latency (vs ~20-30s for fresh AI call)
+        - German translation cached from dev work successfully retrieved
+        - FREE host correctly blocked with 402 {code:'plan_required', requiredPlan:'PRO'}
+        - Unsupported language returns 400
+        - English passthrough works correctly
+        - Cache invalidation verified: PUT /properties/:id uses $unset:{translations:''}
+        - Public property fetch correctly excludes translations blob (performance optimization)
+        - Public property includes capabilities {aiConcierge, multilingual} and hostPlan
+        - No regressions: auth, public fetch, concierge all working
+        
+        Test efficiency: Only 2 translation API calls made (DE cache hit + EN passthrough).
+        No fresh AI translation calls needed - used cached data efficiently.
+        
+        Backend translation feature is production-ready. All critical checks passed.

@@ -178,6 +178,96 @@ async def run_suggest(api_key, data):
     print(json.dumps(out, ensure_ascii=False))
 
 
+async def run_translate(api_key, data):
+    """Translate a JSON object of host content into the target language.
+    Input:  { mode:"translate", target_lang:"hr", source_text:{...} }
+    Output: { translation: {...same shape, translated values} }
+    """
+    target = (data.get('target_lang') or 'en').lower()
+    source = data.get('source_text') or {}
+    model = data.get('model', 'gpt-4o-mini')
+    fallback_model = 'gpt-5-nano'
+    session_id = f"translate-{target}"
+
+    lang_names = {
+        'en': 'English', 'hr': 'Croatian (Hrvatski)', 'de': 'German (Deutsch)',
+        'it': 'Italian (Italiano)', 'fr': 'French (Français)', 'es': 'Spanish (Español)'
+    }
+    target_name = lang_names.get(target, target)
+
+    log(f'Translating to {target_name} via {model}; payload keys={list(source.keys())}')
+
+    if not source:
+        print(json.dumps({"translation": {}}))
+        return
+
+    # Compact JSON input — preserves shape so we can merge back.
+    src_json = json.dumps(source, ensure_ascii=False)
+
+    system = (
+        f"You are a professional translator for vacation rental host content. "
+        f"Translate ALL string values in the provided JSON object into {target_name}. "
+        f"CRITICAL RULES:\n"
+        f"1. Preserve the EXACT JSON structure, all keys, all arrays, all numbers, all booleans.\n"
+        f"2. Translate ONLY the string VALUES — never translate keys.\n"
+        f"3. Keep these untouched even if they look like text: phone numbers, URLs (http:/https:), emails, "
+        f"   street addresses, city/country names that are proper nouns, restaurant/business names, "
+        f"   WiFi SSIDs and passwords, lock-box codes, brand names.\n"
+        f"4. If a value is empty or null, keep it as-is.\n"
+        f"5. Output ONLY the translated JSON — no markdown fences, no commentary, no preamble."
+    )
+
+    user = f"Translate the values of this JSON to {target_name}:\n\n{src_json}\n\nReturn the translated JSON only."
+
+    text = None
+    last_err = None
+    for try_model, delay in [(model, 1), (model, 3), (fallback_model, 1)]:
+        if delay > 1:
+            await asyncio.sleep(delay)
+        try:
+            log(f'Calling {try_model}…')
+            chat = LlmChat(api_key=api_key, session_id=session_id + '-' + try_model, system_message=system).with_model('openai', try_model)
+            resp = await chat.send_message(UserMessage(text=user))
+            text = str(resp)
+            log(f'Got response from {try_model} — length {len(text)}')
+            break
+        except Exception as e:
+            last_err = e
+            log(f'{try_model} failed:', repr(e)[:200])
+
+    if text is None:
+        print(json.dumps({"translation": {}, "error": f"AI service unavailable: {repr(last_err)[:120]}"}))
+        return
+
+    # Try to extract JSON object
+    parsed = None
+    # Strip markdown
+    m = re.search(r'```(?:json)?\s*(\{[\s\S]*?\})\s*```', text)
+    if m:
+        try:
+            parsed = json.loads(m.group(1))
+        except Exception as e:
+            log('markdown parse failed:', e)
+    if parsed is None:
+        s = text.find('{')
+        e_idx = text.rfind('}')
+        if s != -1 and e_idx != -1 and e_idx > s:
+            try:
+                parsed = json.loads(text[s:e_idx + 1])
+            except Exception as ex:
+                log('greedy obj parse failed:', ex)
+    if parsed is None:
+        try:
+            parsed = json.loads(text)
+        except Exception:
+            parsed = {}
+
+    if not isinstance(parsed, dict):
+        parsed = {}
+
+    print(json.dumps({"translation": parsed}, ensure_ascii=False))
+
+
 async def run():
     try:
         raw = sys.stdin.read()
@@ -189,6 +279,8 @@ async def run():
         mode = data.get('mode', 'chat')
         if mode == 'suggest':
             await run_suggest(api_key, data)
+        elif mode == 'translate':
+            await run_translate(api_key, data)
         else:
             await run_chat(api_key, data)
     except Exception as e:

@@ -48,17 +48,19 @@ function getSessionId() {
 
 function GuestPage() {
   const { id } = useParams()
-  const [property, setProperty] = useState(null)
+  const [rawProperty, setProperty] = useState(null)
   const [error, setError] = useState(null)
   const [view, setView] = useState('home')
   const [activeCat, setActiveCat] = useState(null)
   const [chatOpen, setChatOpen] = useState(false)
   const [lang, setLang] = useState('en')
+  const [translation, setTranslation] = useState(null)
+  const [translating, setTranslating] = useState(false)
   const t = I18N[lang]
 
   // Pull host plan capabilities (set after fetch). Defaults assume PRO until property loads.
-  const aiEnabled = property?.capabilities?.aiConcierge !== false
-  const multilingualEnabled = property?.capabilities?.multilingual !== false
+  const aiEnabled = rawProperty?.capabilities?.aiConcierge !== false
+  const multilingualEnabled = rawProperty?.capabilities?.multilingual !== false
 
   useEffect(() => {
     // Only auto-detect language for hosts that have multilingual enabled.
@@ -78,9 +80,65 @@ function GuestPage() {
   }, [id])
 
   useEffect(() => {
-    if (!property) return
+    if (!rawProperty) return
     api(`public/properties/${id}/event`, { method: 'POST', body: { type: 'scan' } }).catch(() => {})
-  }, [property?.id])
+  }, [rawProperty?.id])
+
+  // Fetch & cache AI translation of host content whenever language changes.
+  useEffect(() => {
+    if (!rawProperty || !multilingualEnabled) { setTranslation(null); return }
+    if (lang === 'en') { setTranslation(null); return }
+    let cancelled = false
+    setTranslating(true)
+    api(`public/properties/${id}/translate?lang=${lang}`, { timeout: 90000 })
+      .then(res => { if (!cancelled) setTranslation(res?.translation || null) })
+      .catch(() => { if (!cancelled) setTranslation(null) })
+      .finally(() => { if (!cancelled) setTranslating(false) })
+    return () => { cancelled = true }
+  }, [lang, rawProperty?.id, multilingualEnabled, id])
+
+  // Merge translated strings on top of the original property document.
+  const property = useMemo(() => {
+    if (!rawProperty) return rawProperty
+    if (!translation || lang === 'en') return rawProperty
+    const tr = translation
+    const merged = { ...rawProperty }
+    for (const k of ['description', 'houseRules', 'parking', 'checkIn', 'checkOut']) {
+      if (typeof tr[k] === 'string' && tr[k].trim()) merged[k] = tr[k]
+    }
+    if (Array.isArray(tr.appliances) && Array.isArray(rawProperty.appliances)) {
+      merged.appliances = rawProperty.appliances.map((a, i) => ({
+        ...a,
+        title: tr.appliances[i]?.title || a.title,
+        instructions: tr.appliances[i]?.instructions || a.instructions,
+      }))
+    }
+    if (Array.isArray(tr.faq) && Array.isArray(rawProperty.faq)) {
+      merged.faq = rawProperty.faq.map((f, i) => ({
+        q: tr.faq[i]?.q || f.q,
+        a: tr.faq[i]?.a || f.a,
+      }))
+    }
+    if (Array.isArray(tr.emergencyContacts) && Array.isArray(rawProperty.emergencyContacts)) {
+      merged.emergencyContacts = rawProperty.emergencyContacts.map((c, i) => ({
+        ...c,
+        name: tr.emergencyContacts[i]?.name || c.name,
+      }))
+    }
+    if (tr.recommendations && rawProperty.recommendations) {
+      const mergedRecs = { ...rawProperty.recommendations }
+      for (const cat of Object.keys(tr.recommendations)) {
+        if (!Array.isArray(rawProperty.recommendations[cat])) continue
+        mergedRecs[cat] = rawProperty.recommendations[cat].map((r, i) => ({
+          ...r,
+          name: tr.recommendations[cat][i]?.name || r.name,
+          description: tr.recommendations[cat][i]?.description || r.description,
+        }))
+      }
+      merged.recommendations = mergedRecs
+    }
+    return merged
+  }, [rawProperty, translation, lang])
 
   if (error) return <Centered>{t.invalidLink}</Centered>
   if (!property) return <Centered><div className="animate-pulse text-muted-foreground">{t.loading}</div></Centered>
@@ -94,7 +152,7 @@ function GuestPage() {
         <AnimatePresence mode="wait">
           {view === 'home' && (
             <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <Hero property={property} photo={heroPhoto} lang={lang} onLangChange={changeLang} t={t} multilingualEnabled={multilingualEnabled} />
+              <Hero property={property} photo={heroPhoto} lang={lang} onLangChange={changeLang} t={t} multilingualEnabled={multilingualEnabled} translating={translating} />
 
               <div className="px-5 -mt-12 relative z-10">
                 <Card className="rounded-3xl overflow-hidden shadow-xl">
@@ -106,7 +164,9 @@ function GuestPage() {
                         <MapPin className="h-3.5 w-3.5" /> {[property.location.city, property.location.country].filter(Boolean).join(', ')}
                       </p>
                     )}
-                    {property.description && <p className="text-sm mt-3 text-muted-foreground line-clamp-3">{property.description}</p>}
+                    {property.description && (
+                      <DescriptionWithMore text={property.description} lang={lang} />
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -175,6 +235,36 @@ function GuestPage() {
   )
 }
 
+const READ_MORE_LABELS = {
+  en: { readMore: 'Read more', showLess: 'Show less', translating: 'Translating…' },
+  hr: { readMore: 'Pročitaj više', showLess: 'Pokaži manje', translating: 'Prevodim…' },
+  de: { readMore: 'Mehr lesen', showLess: 'Weniger anzeigen', translating: 'Übersetze…' },
+  it: { readMore: 'Leggi di più', showLess: 'Mostra meno', translating: 'Traduzione…' },
+  fr: { readMore: 'Lire plus', showLess: 'Voir moins', translating: 'Traduction…' },
+  es: { readMore: 'Leer más', showLess: 'Mostrar menos', translating: 'Traduciendo…' },
+}
+
+function DescriptionWithMore({ text, lang = 'en' }) {
+  const [open, setOpen] = useState(false)
+  if (!text) return null
+  const labels = READ_MORE_LABELS[lang] || READ_MORE_LABELS.en
+  const isLong = text.length > 220
+  if (!isLong) {
+    return <p className="text-sm mt-3 text-muted-foreground whitespace-pre-wrap leading-relaxed">{text}</p>
+  }
+  return (
+    <div className="text-sm mt-3 text-muted-foreground leading-relaxed">
+      <p className={`whitespace-pre-wrap ${open ? '' : 'line-clamp-3'}`}>{text}</p>
+      <button
+        onClick={() => setOpen(o => !o)}
+        className="mt-1.5 text-foreground font-medium hover:underline"
+      >
+        {open ? labels.showLess : labels.readMore}
+      </button>
+    </div>
+  )
+}
+
 function LanguageSwitcher({ lang, onChange, dark = true }) {
   const cur = LANGUAGES.find(l => l.code === lang) || LANGUAGES[0]
   return (
@@ -202,7 +292,7 @@ function Centered({ children }) {
   return <div className="min-h-screen flex items-center justify-center p-6 text-center">{children}</div>
 }
 
-function Hero({ property, photo, lang, onLangChange, t, multilingualEnabled = true }) {
+function Hero({ property, photo, lang, onLangChange, t, multilingualEnabled = true, translating = false }) {
   const photos = property.photos?.length ? property.photos : [photo]
   const [idx, setIdx] = useState(0)
   useEffect(() => {
@@ -228,7 +318,15 @@ function Hero({ property, photo, lang, onLangChange, t, multilingualEnabled = tr
         <div className="bg-black/30 backdrop-blur text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5">
           <Compass className="h-3 w-3" /> StayPilot
         </div>
-        {multilingualEnabled && <LanguageSwitcher lang={lang} onChange={onLangChange} />}
+        <div className="flex items-center gap-2">
+          {translating && (
+            <div className="bg-black/30 backdrop-blur text-white text-[11px] px-2.5 py-1 rounded-full flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+              {(READ_MORE_LABELS[lang] || READ_MORE_LABELS.en).translating}
+            </div>
+          )}
+          {multilingualEnabled && <LanguageSwitcher lang={lang} onChange={onLangChange} />}
+        </div>
       </div>
       {photos.length > 1 && (
         <div className="absolute bottom-16 left-0 right-0 flex justify-center gap-1">
@@ -367,9 +465,9 @@ function SectionsModal({ property, t }) {
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && close()}>
-      <SheetContent side="bottom" className="rounded-t-3xl max-h-[85vh] overflow-y-auto">
+      <SheetContent side="bottom" className="rounded-t-3xl max-h-[90vh] overflow-y-auto pb-12">
         <SheetHeader className="text-left"><SheetTitle>{title}</SheetTitle></SheetHeader>
-        <div className="mt-4">{body}</div>
+        <div className="mt-4 pb-8">{body}</div>
       </SheetContent>
     </Sheet>
   )

@@ -83,6 +83,44 @@ function defaultRecommendations() {
   };
 }
 
+// Extract translatable strings from a property document into a compact JSON payload.
+// Keys mirror the property structure so we can deep-merge the AI's output back.
+function buildTranslatablePayload(p) {
+  const out = {};
+  if (typeof p.description === 'string' && p.description.trim()) out.description = p.description;
+  if (typeof p.houseRules === 'string' && p.houseRules.trim()) out.houseRules = p.houseRules;
+  if (typeof p.parking === 'string' && p.parking.trim()) out.parking = p.parking;
+  if (typeof p.checkIn === 'string' && p.checkIn.trim()) out.checkIn = p.checkIn;
+  if (typeof p.checkOut === 'string' && p.checkOut.trim()) out.checkOut = p.checkOut;
+  if (Array.isArray(p.appliances) && p.appliances.length) {
+    out.appliances = p.appliances.map(a => ({
+      title: a?.title || '',
+      instructions: a?.instructions || '',
+    }));
+  }
+  if (Array.isArray(p.faq) && p.faq.length) {
+    out.faq = p.faq.map(f => ({ q: f?.q || '', a: f?.a || '' }));
+  }
+  if (Array.isArray(p.emergencyContacts) && p.emergencyContacts.length) {
+    // translate label only — phone stays
+    out.emergencyContacts = p.emergencyContacts.map(c => ({ name: c?.name || '' }));
+  }
+  if (p.recommendations && typeof p.recommendations === 'object') {
+    const recs = {};
+    for (const cat of Object.keys(p.recommendations)) {
+      const arr = p.recommendations[cat];
+      if (!Array.isArray(arr) || arr.length === 0) continue;
+      recs[cat] = arr.map(r => ({
+        // Keep `name` because business names rarely translate well — but allow AI to localize "Forest Resort" etc.
+        name: r?.name || '',
+        description: r?.description || '',
+      }));
+    }
+    if (Object.keys(recs).length) out.recommendations = recs;
+  }
+  return out;
+}
+
 export async function GET(request, { params }) {
   const path = (params?.path || []).join('/');
   const db = await getDb();
@@ -211,7 +249,53 @@ export async function GET(request, { params }) {
         aiConcierge: hostLimits.aiConcierge,
         multilingual: hostLimits.multilingual,
       };
+      // Don't leak the cached `translations` blob — we expose them on demand via /translate
+      delete safe.translations;
       return json({ property: safe });
+    }
+
+    // Public translation endpoint — guest fetches host content translated into their language.
+    // Caches per-language inside property.translations so we only spend AI tokens once per (property, lang).
+    const translateMatch = path.match(/^public\/properties\/([^/]+)\/translate$/);
+    if (translateMatch) {
+      const propId = translateMatch[1];
+      const url = new URL(request.url);
+      const lang = (url.searchParams.get('lang') || 'en').toLowerCase().slice(0, 5);
+      const SUPPORTED = ['en', 'hr', 'de', 'it', 'fr', 'es'];
+      if (!SUPPORTED.includes(lang)) return err('Unsupported language', 400);
+      const p = await db.collection('properties').findOne({ id: propId });
+      if (!p) return err('Not found', 404);
+      // Gate by host plan — only Pro+ has multilingual
+      const host = await db.collection('users').findOne({ id: p.hostId });
+      const hostLimits = getLimits(host?.plan || 'FREE');
+      if (!hostLimits.multilingual) {
+        return planErr('Multilingual is a Pro feature for the host of this property.', 'PRO');
+      }
+      // Cache hit?
+      if (p.translations && p.translations[lang]) {
+        return json({ lang, translation: p.translations[lang], cached: true });
+      }
+      // Build payload of translatable text
+      const source = buildTranslatablePayload(p);
+      // Skip AI call if there's truly nothing to translate
+      const hasContent = Object.values(source).some(v => {
+        if (typeof v === 'string') return v.trim().length > 0;
+        if (Array.isArray(v)) return v.length > 0;
+        return false;
+      });
+      if (!hasContent) {
+        return json({ lang, translation: {}, cached: false, empty: true });
+      }
+      const ai = await callPython({ mode: 'translate', target_lang: lang, source_text: source, model: 'gpt-4o-mini' });
+      const translation = ai && ai.translation && typeof ai.translation === 'object' ? ai.translation : {};
+      // Cache it
+      if (Object.keys(translation).length > 0) {
+        await db.collection('properties').updateOne(
+          { id: propId },
+          { $set: { [`translations.${lang}`]: translation, translatedAt: new Date().toISOString() } }
+        );
+      }
+      return json({ lang, translation, cached: false });
     }
 
     return err('Route not found: ' + path, 404);
@@ -558,7 +642,7 @@ export async function PUT(request, { params }) {
         }
         updates.recommendations = capped;
       }
-      await db.collection('properties').updateOne({ id }, { $set: updates });
+      await db.collection('properties').updateOne({ id }, { $set: updates, $unset: { translations: '' } });
       const updated = await db.collection('properties').findOne({ id });
       delete updated._id;
       return json({ property: updated });
