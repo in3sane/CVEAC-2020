@@ -154,6 +154,7 @@ function Logo({ size = 'md' }) {
 
 /* ---------------- Landing ---------------- */
 const DEMO_PROPERTY_ID = 'bfb8e3aa-aaa5-4a23-bd5b-417fd9deed0d'
+const BETA_MODE = true
 
 function getDemoUrl() {
   if (typeof window === 'undefined') return ''
@@ -198,7 +199,7 @@ function Landing({ onAuth }) {
       <HowItWorks />
       <LiveDemo />
       <Pricing onAuth={onAuth} openBeta={openBeta} />
-      <FoundingHosts onAuth={onAuth} openBeta={openBeta} />
+      {!BETA_MODE && <FoundingHosts onAuth={onAuth} openBeta={openBeta} />}
       <Testimonials />
       <FAQ />
       <CTAFooter onAuth={onAuth} />
@@ -416,6 +417,139 @@ function LiveDemo() {
 }
 
 function Pricing({ onAuth, openBeta }) {
+  if (BETA_MODE) return <BetaPricing openBeta={openBeta} />
+  return <LegacyPricing onAuth={onAuth} openBeta={openBeta} />
+}
+
+/* ---------------- Beta-mode pricing (active during beta validation) ---------------- */
+function BetaPricing({ openBeta }) {
+  const [stats, setStats] = useState({ limit: 25, approved: 0, remaining: 25, full: false })
+  useEffect(() => {
+    api('founding-hosts/stats').then(setStats).catch(() => {})
+  }, [])
+  const pct = Math.min(100, Math.round((stats.approved / Math.max(1, stats.limit)) * 100))
+  const benefits = [
+    'PRO features unlocked',
+    'AI Concierge',
+    'Multiple properties',
+    'Analytics',
+    'Local recommendations',
+    'Direct founder support',
+    'Priority feature requests',
+  ]
+  return (
+    <section id="pricing" className="container py-24 md:py-32 scroll-mt-20">
+      <div className="text-center max-w-2xl mx-auto">
+        <SectionLabel>Founding Hosts Beta</SectionLabel>
+        <h2 className="font-display text-4xl md:text-6xl tracking-tight">
+          <span className="bg-gradient-to-r from-amber-200 via-rose-200 to-amber-200 bg-clip-text text-transparent">Founding Hosts Beta</span>
+        </h2>
+        <p className="mt-5 text-zinc-300 text-lg">
+          Get FREE PRO access during beta. Help shape the future of guest experience.
+        </p>
+        <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-amber-300/30 bg-amber-300/10 text-amber-200 px-3 py-1 text-[11px] font-semibold tracking-wider uppercase">
+          <Sparkles className="h-3 w-3" />
+          Limited beta access available
+        </div>
+      </div>
+
+      <div className="mt-14 max-w-2xl mx-auto">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          className="relative rounded-[2rem] overflow-hidden border border-amber-300/30 bg-gradient-to-b from-amber-300/[0.07] via-zinc-950 to-zinc-950 shadow-2xl shadow-amber-500/10"
+        >
+          {/* Decorative blobs */}
+          <div aria-hidden className="pointer-events-none absolute inset-0">
+            <div className="absolute -top-20 -left-10 h-72 w-72 rounded-full bg-amber-400/15 blur-3xl" />
+            <div className="absolute -bottom-20 -right-10 h-72 w-72 rounded-full bg-rose-400/10 blur-3xl" />
+          </div>
+
+          {/* Top ribbon */}
+          <div className="relative bg-gradient-to-r from-amber-300 to-rose-200 text-zinc-900 text-[11px] font-semibold tracking-wider uppercase text-center py-2 flex items-center justify-center gap-2">
+            <Crown className="h-3.5 w-3.5" />
+            For first {stats.limit} hosts
+          </div>
+
+          <div className="relative p-8 md:p-12">
+            {/* Hero price */}
+            <div className="text-center">
+              <div className="font-display text-6xl md:text-7xl tracking-tight bg-gradient-to-r from-amber-200 via-rose-200 to-amber-200 bg-clip-text text-transparent">
+                FREE
+              </div>
+              <div className="mt-2 text-zinc-400 text-sm tracking-wider uppercase">
+                During Beta · No credit card
+              </div>
+            </div>
+
+            {/* Live counter */}
+            <div className="mt-8 max-w-md mx-auto">
+              <div className="flex items-center justify-between text-xs text-zinc-400 mb-2">
+                <span>
+                  <strong className="text-zinc-100">{stats.approved}/{stats.limit}</strong> Founding Host spots taken
+                </span>
+                <span className="text-amber-200 font-semibold">
+                  {stats.full ? 'Beta full' : `${stats.remaining} left`}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-white/[0.05] overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${pct}%` }}
+                  transition={{ duration: 1.2, ease: 'easeOut' }}
+                  className="h-full bg-gradient-to-r from-amber-300 to-rose-200"
+                />
+              </div>
+            </div>
+
+            {/* Benefits grid */}
+            <ul className="mt-10 grid sm:grid-cols-2 gap-x-5 gap-y-3 text-sm">
+              {benefits.map((b, i) => (
+                <motion.li
+                  key={i}
+                  initial={{ opacity: 0, x: -6 }}
+                  whileInView={{ opacity: 1, x: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: i * 0.04 }}
+                  className="flex gap-2.5 items-start text-zinc-200"
+                >
+                  <div className="h-5 w-5 rounded-full bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0 mt-0.5">
+                    <Check className="h-3 w-3 text-emerald-300" />
+                  </div>
+                  <span>{b}</span>
+                </motion.li>
+              ))}
+            </ul>
+
+            {/* CTA */}
+            <Button
+              size="lg"
+              onClick={() => openBeta('PRO', 'pricing')}
+              disabled={stats.full}
+              className="mt-10 w-full rounded-full bg-gradient-to-r from-amber-300 to-rose-200 hover:opacity-95 text-zinc-900 font-semibold border-0 disabled:opacity-50"
+            >
+              <Sparkles className="h-4 w-4 mr-2" />
+              {stats.full ? 'Beta full — join waitlist' : 'Request Beta Access'}
+            </Button>
+
+            {/* Pricing-after-beta footer */}
+            <div className="mt-8 pt-6 border-t border-white/[0.06] text-center">
+              <div className="text-xs uppercase tracking-wider text-zinc-500 mb-1">After beta</div>
+              <div className="font-display text-xl text-zinc-200">Pricing coming after beta</div>
+              <p className="text-xs text-zinc-500 mt-1.5">
+                Early adopters will receive special discounted pricing.
+              </p>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+/* ---------------- Legacy 3-tier pricing (post-beta) ---------------- */
+function LegacyPricing({ onAuth, openBeta }) {
   const plans = [
     {
       name: 'Free',
