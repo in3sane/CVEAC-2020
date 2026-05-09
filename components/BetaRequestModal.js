@@ -214,11 +214,18 @@ export default function BetaRequestModal({
                   Close
                 </Button>
                 <Button
-                  onClick={() => openMailto({
-                    to: 'tfrancet1985@gmail.com',
-                    subject: 'StayPilot Beta Question',
-                    body: `Hi Tomislav,\n\nI have a question about StayPilot beta:\n\n--------------------------------\n`,
-                  })}
+                  onClick={async () => {
+                    const { copied } = await openMailto({
+                      to: 'tfrancet1985@gmail.com',
+                      subject: 'StayPilot Beta Question',
+                      body: `Hi Tomislav,\r\n\r\nI have a question about StayPilot beta:\r\n\r\n`,
+                    })
+                    if (copied) {
+                      toast.success('Email copied: tfrancet1985@gmail.com', {
+                        description: 'Opening your default email app…',
+                      })
+                    }
+                  }}
                   className="rounded-full"
                 >
                   <Mail className="h-4 w-4 mr-2" />

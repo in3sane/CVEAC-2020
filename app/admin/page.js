@@ -301,26 +301,20 @@ Welcome to StayPilot 🚀
 Tomislav
 Founder — StayPilot`
 
-    const opened = openMailto({ to: req.email, subject, body })
-    if (opened) {
-      // Detect if mail client actually handled it: many browsers in iframe or
-      // without a default mailto handler will silently no-op. Offer copy fallback.
-      toast.success('Opening your email client…', {
-        description: 'If nothing opens, click "Copy email" below.',
-        action: {
-          label: 'Copy email',
-          onClick: async () => {
-            const ok = await copyEmailPayload({ to: req.email, subject, body })
-            ok ? toast.success('Email copied to clipboard') : toast.error('Could not copy — please copy manually')
-          },
+    const { copied } = await openMailto({ to: req.email, subject, body })
+    toast.success(copied ? `Email copied: ${req.email}` : 'Opening your email client…', {
+      description: copied
+        ? 'Your default mail app should open automatically. The address is also in your clipboard.'
+        : 'If nothing opens, click "Copy email" below.',
+      action: !copied ? {
+        label: 'Copy email',
+        onClick: async () => {
+          const ok = await copyEmailPayload({ to: req.email, subject, body })
+          ok ? toast.success('Email copied to clipboard') : toast.error('Could not copy — please copy manually')
         },
-        duration: 8000,
-      })
-    } else {
-      const ok = await copyEmailPayload({ to: req.email, subject, body })
-      if (ok) toast.success('Email copied to clipboard — paste it in your mail app.')
-      else toast.error('Could not open mail client. Please email manually.')
-    }
+      } : undefined,
+      duration: 7000,
+    })
   }
 
   const deleteRequest = async (req) => {
