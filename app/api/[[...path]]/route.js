@@ -6,6 +6,7 @@ import { spawn } from 'child_process';
 import { uploadImage, isSupabaseConfigured } from '@/lib/supabase';
 import { searchPlaces, mapPlaceToRec, isPlacesConfigured } from '@/lib/places';
 import { getLimits } from '@/lib/plans';
+import { sendBetaApprovalEmail, isEmailConfigured } from '@/lib/email';
 
 // Helpers to fetch user + their plan limits
 async function getUserAndLimits(db, userId) {
@@ -488,6 +489,8 @@ export async function POST(request, { params }) {
         user.trialActive = true;
         user.trialStartDate = pendingBeta.trialStartDate || new Date().toISOString();
         user.trialEndDate = pendingBeta.trialEndDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        user.welcomePending = true;
+        user.welcomeShown = false;
       }
       await db.collection('users').insertOne(user);
       if (pendingBeta) {
@@ -514,6 +517,16 @@ export async function POST(request, { params }) {
     if (path === 'auth/google') {
       // Placeholder for Google OAuth — returns instructions if not configured.
       return err('Google OAuth not configured yet. Provide GOOGLE_CLIENT_ID.', 501);
+    }
+
+    if (path === 'auth/welcome-shown') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      await db.collection('users').updateOne(
+        { id: u.id },
+        { $set: { welcomePending: false, welcomeShown: true, welcomeShownAt: new Date().toISOString() } }
+      );
+      return json({ ok: true });
     }
 
     if (path === 'properties') {
@@ -828,6 +841,7 @@ export async function PUT(request, { params }) {
       };
       if (body.adminNotes !== undefined) setDoc.adminNotes = String(body.adminNotes || '').slice(0, 5000);
       let upgraded = null;
+      let emailResult = null;
       if (newStatus === 'APPROVED') {
         // Find user by email; if exists upgrade. If not, just mark as approved (will activate when they register).
         const existing = await db.collection('users').findOne({ email: target.email.toLowerCase() });
@@ -842,6 +856,8 @@ export async function PUT(request, { params }) {
               trialEndDate: end.toISOString(),
               trialActive: true,
               foundingHost: true,
+              welcomePending: true,
+              welcomeShown: false,
             }}
           );
           upgraded = { id: existing.id, email: existing.email, plan: target.plan || 'PRO' };
@@ -852,10 +868,31 @@ export async function PUT(request, { params }) {
         }
         setDoc.trialStartDate = start.toISOString();
         setDoc.trialEndDate = end.toISOString();
+
+        // Send approval email via Resend (best-effort; status saved either way)
+        try {
+          const sendRes = await sendBetaApprovalEmail({ to: target.email, name: target.name });
+          if (sendRes?.ok) {
+            setDoc.emailSentAt = new Date().toISOString();
+            setDoc.emailMessageId = sendRes.messageId || null;
+            setDoc.emailError = null;
+            emailResult = { ok: true, messageId: sendRes.messageId || null };
+          } else {
+            setDoc.emailSentAt = null;
+            setDoc.emailMessageId = null;
+            setDoc.emailError = sendRes?.error || 'Unknown email error';
+            emailResult = { ok: false, error: setDoc.emailError, skipped: !!sendRes?.skipped };
+          }
+        } catch (e) {
+          setDoc.emailSentAt = null;
+          setDoc.emailMessageId = null;
+          setDoc.emailError = e?.message || String(e);
+          emailResult = { ok: false, error: setDoc.emailError };
+        }
       }
       await db.collection('beta_requests').updateOne({ id: reqId }, { $set: setDoc });
       const updated = await db.collection('beta_requests').findOne({ id: reqId }, { projection: { _id: 0 } });
-      return json({ request: updated, upgraded });
+      return json({ request: updated, upgraded, email: emailResult });
     }
 
     const propMatch = path.match(/^properties\/([^/]+)$/);

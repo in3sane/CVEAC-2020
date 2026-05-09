@@ -31,6 +31,7 @@ import PlanBadge from '@/components/PlanBadge'
 import UpgradeModal from '@/components/UpgradeModal'
 import BetaRequestModal from '@/components/BetaRequestModal'
 import FeedbackModal from '@/components/FeedbackModal'
+import WelcomeModal from '@/components/WelcomeModal'
 
 /* ---------------- Plan context ---------------- */
 const PlanCtx = createContext({
@@ -789,10 +790,24 @@ function Dashboard({ user, token, onLogout }) {
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [upgradeMeta, setUpgradeMeta] = useState({ reason: '', requiredPlan: 'PRO' })
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [welcomeOpen, setWelcomeOpen] = useState(false)
 
   const plan = user?.plan || 'FREE'
   const limits = useMemo(() => getLimits(plan), [plan])
   const isAdmin = !!user?.is_admin
+
+  // Show welcome modal once for newly approved Founding Hosts
+  useEffect(() => {
+    if (user?.welcomePending === true) {
+      setWelcomeOpen(true)
+    }
+  }, [user?.welcomePending])
+
+  const dismissWelcome = useCallback(async () => {
+    setWelcomeOpen(false)
+    try { await api('auth/welcome-shown', { method: 'POST', token }) }
+    catch { /* non-blocking */ }
+  }, [token])
 
   const openUpgrade = useCallback((reason = '', requiredPlan = 'PRO') => {
     setUpgradeMeta({ reason, requiredPlan })
@@ -850,6 +865,12 @@ function Dashboard({ user, token, onLogout }) {
       <PlanCtx.Provider value={ctxValue}>
         <PropertyEditor token={token} propertyId={editingId} onBack={() => { setEditingId(null); refresh() }} />
         <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} userEmail={user?.email} userName={user?.name} />
+        <WelcomeModal
+          open={welcomeOpen}
+          onClose={dismissWelcome}
+          onCreateProperty={() => { setEditingId(null); setTimeout(() => setCreating(true), 50) }}
+          onExploreFeatures={() => setUpgradeOpen(true)}
+        />
       </PlanCtx.Provider>
     )
   }
@@ -970,6 +991,12 @@ function Dashboard({ user, token, onLogout }) {
 
       <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} userEmail={user?.email} userName={user?.name} />
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} token={token} />
+      <WelcomeModal
+        open={welcomeOpen}
+        onClose={dismissWelcome}
+        onCreateProperty={onNewPropertyClick}
+        onExploreFeatures={() => openUpgrade('Discover everything you can do with PRO during your Founding Host trial.', 'PRO')}
+      />
 
       {/* Floating Feedback button (beta) */}
       <motion.button

@@ -254,12 +254,18 @@ export default function AdminPage() {
 
   const decideRequest = async (reqId, status) => {
     try {
-      const { request, upgraded } = await api(`admin/beta-requests/${reqId}`, { method: 'PUT', token, body: { status } })
+      const { request, upgraded, email } = await api(`admin/beta-requests/${reqId}`, { method: 'PUT', token, body: { status } })
       setRequests(rs => rs.map(r => r.id === reqId ? request : r))
       if (status === 'APPROVED') {
-        toast.success(upgraded
-          ? `Approved · ${upgraded.email} upgraded to ${upgraded.plan}`
-          : 'Approved · user will activate on register')
+        if (email?.ok) {
+          toast.success('PRO activated and email sent.', {
+            description: upgraded ? `${upgraded.email} → ${upgraded.plan} · 30-day trial` : 'User will activate on register',
+          })
+        } else {
+          toast.warning('PRO activated but email delivery failed.', {
+            description: email?.error || (email?.skipped ? 'Email service not configured' : 'See server logs for details'),
+          })
+        }
         loadUsers(query)
       } else {
         toast.success(`Marked ${status.toLowerCase()}`)

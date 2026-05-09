@@ -108,6 +108,117 @@ user_problem_statement: |
   (no install needed) with WiFi, check-in info, local guide, and an AI concierge powered by GPT-5.
 
 backend:
+  - task: "Resend approval email + welcome modal flow"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js + /app/lib/email.js + /app/components/WelcomeModal.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: |
+            Wired Resend email into PUT /api/admin/beta-requests/:id approval path.
+            On APPROVED status:
+              - sendBetaApprovalEmail({to, name}) is invoked from /app/lib/email.js
+              - On success: setDoc.emailSentAt + emailMessageId saved on beta_request document
+              - On failure: setDoc.emailError saved (PRO is still activated regardless)
+              - Response now returns { request, upgraded, email: {ok, messageId|error, skipped?} }
+            User flag `welcomePending: true, welcomeShown: false` set when:
+              - existing user gets upgraded by admin (admin/beta-requests PUT)
+              - new user registers with pending approved beta (auth/register)
+            New endpoint POST /api/auth/welcome-shown clears welcomePending+welcomeShown flags (auth required).
+            Admin frontend toasts in /app/app/admin/page.js:
+              - email.ok=true → toast.success "PRO activated and email sent."
+              - email.ok=false → toast.warning "PRO activated but email delivery failed."
+            Resend sender: onboarding@resend.dev (configured via RESEND_FROM env).
+            NOTE: Resend free/sandbox tier with onboarding@resend.dev only delivers to the
+            account owner's verified email. Sending to arbitrary addresses returns API error;
+            backend captures error in emailError but PRO activation still succeeds.
+            Test admin available: admintest@staypilot.app / admin1234
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL RESEND APPROVAL EMAIL + WELCOME MODAL TESTS PASSED (7/7 scenarios)
+            
+            Comprehensive test suite created at /app/test_resend_approval.py and executed successfully.
+            
+            Test Coverage Summary:
+            
+            ✅ TEST 1: Approval email — graceful failure path (unknown sandbox recipient)
+               - Beta request submitted for betatest+random@example.com
+               - Admin approval returns 200 with correct response shape: {request, upgraded, email}
+               - request.status = APPROVED, trialStartDate/trialEndDate set (~30 days apart)
+               - email.ok = false (Resend rejects unverified recipient with onboarding@resend.dev)
+               - email.error contains detailed Resend error message
+               - emailSentAt and emailMessageId are null (as expected for failed send)
+               - emailError saved in beta_request document (verified via GET admin/beta-requests)
+               - PRO activation succeeds despite email failure (graceful degradation)
+            
+            ✅ TEST 2: Approval email — successful path (delivered@resend.dev)
+               - Beta request submitted for delivered@resend.dev (Resend's official test recipient)
+               - Admin approval succeeds
+               - email.ok = true, email.messageId captured (e.g., "3bd52e4f-09c0-4b81-9767-4d60fc7422ec")
+               - emailSentAt timestamp saved (ISO datetime)
+               - emailMessageId matches messageId from Resend API
+               - Verified in DB via GET admin/beta-requests
+            
+            ✅ TEST 3: Welcome modal flag — existing user upgrade
+               - Registered new user user1+random@staypilot.test with password test1234
+               - Submitted beta request for same email
+               - Admin approval upgrades existing user
+               - GET /auth/me confirms: welcomePending=true, foundingHost=true, plan=PRO, trialActive=true
+               - Trial dates set correctly (~30 days)
+            
+            ✅ TEST 4: Welcome modal flag — register-after-approval flow
+               - Submitted beta request for user2+random@staypilot.test (user not yet registered)
+               - Admin approval sets pendingActivation=true on beta_request
+               - User registers after approval
+               - POST /auth/register returns plan=PRO
+               - GET /auth/me confirms: welcomePending=true, foundingHost=true, plan=PRO, trialActive=true
+               - Trial dates transferred from beta_request to user
+            
+            ✅ TEST 5: POST /api/auth/welcome-shown
+               - 401 without auth token (security verified)
+               - 200 with valid token, returns {ok: true}
+               - GET /auth/me after POST confirms:
+                 * welcomePending = false
+                 * welcomeShown = true
+                 * welcomeShownAt = ISO timestamp
+            
+            ✅ TEST 6: Idempotency / status changes
+               - Re-PUT same beta-request with status APPROVED → 200, no crash
+               - Email may be sent again (acceptable for now)
+               - Response shape unchanged
+               - PUT to status REJECTED on different request → 200
+               - email field is null for REJECTED status (no email sent)
+               - adminNotes field preserved
+            
+            ✅ TEST 7: Regression smoke tests
+               - Login works for freetest@staypilot.app / test1234
+               - GET /api/properties with token returns 200
+               - GET /api/admin/users with admin token returns 200 (44 users found)
+               - No regressions from new features
+            
+            KEY FINDINGS:
+            - ✅ Resend integration working correctly (both success and failure paths)
+            - ✅ Email errors gracefully captured in emailError field
+            - ✅ PRO activation succeeds even when email fails (critical for UX)
+            - ✅ Welcome modal flags (welcomePending, welcomeShown, welcomeShownAt) working correctly
+            - ✅ Both upgrade flows working: existing user + register-after-approval
+            - ✅ POST /auth/welcome-shown clears flags correctly
+            - ✅ Idempotency safe (re-approval doesn't crash)
+            - ✅ REJECTED status works correctly (no email sent)
+            - ✅ No regressions in existing endpoints
+            
+            Minor observation (not a blocker):
+            - POST /auth/register response doesn't include foundingHost field (only in DB)
+            - This is acceptable - frontend can fetch via GET /auth/me
+            
+            Test file: /app/test_resend_approval.py
+            All critical flows verified. Resend approval email + welcome modal flow is production-ready.
+
   - task: "Auth (register, login, /auth/me) with JWT + bcrypt"
     implemented: true
     working: true
@@ -623,7 +734,8 @@ metadata:
   run_ui: false
 
 test_plan:
-  current_focus: []
+  current_focus:
+    - "Resend approval email + welcome modal flow"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -1173,3 +1285,35 @@ agent_communication:
         - No regressions: auth endpoint still working
         
         Backend Beta Feedback feature is production-ready. All critical checks passed.
+
+    - agent: "testing"
+      message: |
+        🎉 RESEND APPROVAL EMAIL + WELCOME MODAL FLOW TESTING COMPLETE - ALL 7 SCENARIOS PASSED!
+        
+        Comprehensive test suite created at /app/test_resend_approval.py and executed successfully.
+        
+        Test Coverage Summary:
+        ✅ TEST 1: Approval email graceful failure path (Resend rejects unknown recipient)
+        ✅ TEST 2: Approval email successful path (delivered@resend.dev)
+        ✅ TEST 3: Welcome modal flag — existing user upgrade
+        ✅ TEST 4: Welcome modal flag — register-after-approval flow
+        ✅ TEST 5: POST /api/auth/welcome-shown clears flags
+        ✅ TEST 6: Idempotency and status changes
+        ✅ TEST 7: Regression smoke tests
+        
+        Key Findings:
+        - ✅ Resend integration working correctly (both success and failure paths)
+        - ✅ Email errors gracefully captured in emailError field
+        - ✅ PRO activation succeeds even when email fails (critical for UX)
+        - ✅ Welcome modal flags (welcomePending, welcomeShown, welcomeShownAt) working correctly
+        - ✅ Both upgrade flows working: existing user + register-after-approval
+        - ✅ POST /auth/welcome-shown clears flags correctly
+        - ✅ Idempotency safe (re-approval doesn't crash)
+        - ✅ REJECTED status works correctly (no email sent)
+        - ✅ No regressions in existing endpoints
+        
+        Minor observation (not a blocker):
+        - POST /auth/register response doesn't include foundingHost field (only in DB)
+        - This is acceptable - frontend can fetch via GET /auth/me
+        
+        Backend Resend approval email + welcome modal flow is production-ready. All critical checks passed.
