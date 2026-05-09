@@ -888,6 +888,14 @@ function Dashboard({ user, token, onLogout }) {
                 <ShieldCheck className="h-4 w-4 mr-1.5" />Admin
               </Button>
             )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setFeedbackOpen(true)}
+              className="rounded-full hidden md:inline-flex border-violet-200 dark:border-violet-900/40 text-violet-700 dark:text-violet-300 bg-violet-50/60 dark:bg-violet-950/20 hover:bg-violet-100 dark:hover:bg-violet-900/30"
+            >
+              <MessageCircle className="h-4 w-4 mr-1.5" />Send Feedback
+            </Button>
             {plan === 'FREE' && (
               <Button
                 size="sm"
@@ -1008,7 +1016,7 @@ function Dashboard({ user, token, onLogout }) {
         className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-foreground text-background shadow-2xl px-4 h-12 text-sm font-medium hover:opacity-90 group"
       >
         <MessageCircle className="h-4 w-4 group-hover:rotate-[-6deg] transition-transform" />
-        <span className="hidden sm:inline">Feedback</span>
+        <span className="hidden sm:inline">Send Feedback</span>
         <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-200 border border-violet-400/30 hidden sm:inline">Beta</span>
       </motion.button>
     </div>

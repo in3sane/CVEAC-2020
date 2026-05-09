@@ -73,7 +73,7 @@ export default function FeedbackModal({ open, onClose, token }) {
         body: { ...form, screenshot },
       })
       setDone(true)
-      toast.success('Thanks! Your feedback has been sent.')
+      toast.success('Thank you — your feedback was sent.')
     } catch (err) {
       toast.error(err?.message || 'Could not send feedback')
     } finally {
@@ -105,7 +105,7 @@ export default function FeedbackModal({ open, onClose, token }) {
                   </span>
                 </div>
                 <DialogTitle className="font-display text-2xl tracking-tight">
-                  Help shape StayPilot
+                  Send feedback
                 </DialogTitle>
                 <DialogDescription className="text-sm mt-1">
                   Three quick questions — answer any or all. Your feedback goes straight to the team.
@@ -143,7 +143,7 @@ export default function FeedbackModal({ open, onClose, token }) {
                 <div className="space-y-1.5">
                   <Label className="text-xs flex items-center gap-1.5">
                     <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
-                    What feature would you want next?
+                    What should we improve next?
                   </Label>
                   <Textarea
                     rows={2}
@@ -197,7 +197,7 @@ export default function FeedbackModal({ open, onClose, token }) {
                   {submitting ? (
                     <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Sending…</>
                   ) : (
-                    <><Send className="h-4 w-4 mr-2" />Send feedback</>
+                    <><Send className="h-4 w-4 mr-2" />Submit feedback</>
                   )}
                 </Button>
               </form>
