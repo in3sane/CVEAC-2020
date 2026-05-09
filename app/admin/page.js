@@ -866,6 +866,7 @@ function DeleteUserDialog({ user, onClose, onConfirm }) {
   useEffect(() => { setTypedEmail('') }, [user?.id])
   if (!user) return null
   const matches = typedEmail.trim().toLowerCase() === (user.email || '').toLowerCase()
+  const hasInput = typedEmail.trim().length > 0
   return (
     <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="rounded-3xl sm:max-w-md">
@@ -879,24 +880,41 @@ function DeleteUserDialog({ user, onClose, onConfirm }) {
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5 mt-2">
-          <Label className="text-xs">Type the user's email to confirm</Label>
+          <Label className="text-xs">
+            To confirm, type <span className="font-mono font-semibold text-foreground select-all">{user.email}</span> below
+          </Label>
           <Input
             value={typedEmail}
             onChange={e => setTypedEmail(e.target.value)}
             placeholder={user.email}
-            className="rounded-xl"
+            className={`rounded-xl ${hasInput ? (matches ? 'border-emerald-400 focus-visible:ring-emerald-400' : 'border-red-400 focus-visible:ring-red-400') : ''}`}
             autoFocus
           />
+          <div className="text-[11px] flex items-center gap-1.5 mt-1 min-h-[16px]">
+            {!hasInput && (
+              <span className="text-muted-foreground">The Delete button activates once the email matches.</span>
+            )}
+            {hasInput && matches && (
+              <span className="text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
+                <Check className="h-3 w-3" /> Confirmed — you can delete now.
+              </span>
+            )}
+            {hasInput && !matches && (
+              <span className="text-red-600 dark:text-red-400 inline-flex items-center gap-1">
+                <X className="h-3 w-3" /> Email does not match. Type it exactly as shown above.
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex gap-2 justify-end mt-4">
           <Button variant="outline" onClick={onClose} className="rounded-full">Cancel</Button>
           <Button
             disabled={!matches || confirming}
             onClick={async () => { setConfirming(true); try { await onConfirm(user) } finally { setConfirming(false) } }}
-            className="rounded-full bg-red-600 hover:bg-red-700 text-white"
+            className="rounded-full bg-red-600 hover:bg-red-700 text-white disabled:opacity-50"
           >
             {confirming ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
-            Delete forever
+            {matches ? 'Delete forever' : 'Type email to enable'}
           </Button>
         </div>
       </DialogContent>
