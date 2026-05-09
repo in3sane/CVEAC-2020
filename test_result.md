@@ -575,6 +575,47 @@ frontend:
             Test file: /app/test_beta_request.py
             All validation rules working correctly. Beta requests stored in `beta_requests` collection.
 
+  - task: "Beta Feedback endpoints"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL BETA FEEDBACK TESTS PASSED (9/9)
+            
+            Quick smoke test completed for new Beta Feedback endpoints:
+            
+            ENDPOINT 1: POST /api/feedback (AUTH REQUIRED)
+            ✅ POST without auth returns 401 "Unauthorized"
+            ✅ POST with empty body returns 400 "Please answer at least one question"
+            ✅ POST with only likes field returns 200 with {ok:true, feedback:{...}}
+            ✅ Feedback doc stored with: id (uuid), userId, userEmail, userName, plan, likes, confusing, wishlist, screenshot, createdAt, userAgent
+            ✅ User's plan correctly reflected (FREE for freetest@staypilot.app)
+            ✅ POST with all 3 fields + valid base64 image dataURL screenshot returns 200
+            ✅ Screenshot stored in DB, response shows screenshot='[stored]'
+            ✅ Screenshot validation: only stored if starts with 'data:image/' AND capped to ~4MB
+            ✅ POST with non-image screenshot string → screenshot dropped to null
+            
+            ENDPOINT 2: GET /api/admin/feedback (ADMIN ONLY)
+            ✅ GET without auth returns 401 "Unauthorized"
+            ✅ GET with non-admin token returns 403 "Forbidden — admin access only"
+            ✅ GET with admin token returns 200 with {feedback:[...], count:N}
+            ✅ Feedback array sorted by createdAt desc, limit 500
+            ✅ Each feedback entry enriched with user object + propertyCount field
+            ✅ User object includes: email, plan, name, etc. (password excluded)
+            
+            REGRESSION CHECKS:
+            ✅ POST /api/auth/login still works for freetest@staypilot.app
+            
+            Test file: /app/test_feedback.py
+            All validation rules working correctly. Feedback stored in `feedback` collection.
+            Admin promotion/demotion via direct MongoDB working as expected.
+
 metadata:
   created_by: "main_agent"
   version: "1.1"
@@ -1095,3 +1136,40 @@ agent_communication:
         
         Backend admin/beta features are production-ready. All critical checks passed.
 
+
+
+agent_communication:
+    - agent: "testing"
+      message: |
+        🎉 BETA FEEDBACK ENDPOINTS TESTING COMPLETE - ALL 9 TESTS PASSED!
+        
+        Quick smoke test completed for new Beta Feedback endpoints at /app/test_feedback.py.
+        
+        Test Coverage Summary:
+        ✅ POST /api/feedback validation (5 tests)
+           - 401 without auth
+           - 400 with empty body ("Please answer at least one question")
+           - 200 with only likes field (userId, plan, userEmail correctly set)
+           - 200 with all 3 fields + valid base64 image screenshot (screenshot='[stored]')
+           - 200 with non-image screenshot string (screenshot dropped to null)
+        
+        ✅ GET /api/admin/feedback auth checks (3 tests)
+           - 401 without auth
+           - 403 with non-admin user
+           - 200 with admin token (feedback array sorted desc by createdAt, enriched with user + propertyCount)
+        
+        ✅ Regression check (1 test)
+           - Login endpoint still works for freetest@staypilot.app
+        
+        Key Findings:
+        - All validation rules working correctly (at least one field required)
+        - Screenshot validation: only stored if starts with 'data:image/' AND capped to ~4MB
+        - Feedback stored in `feedback` collection with: id (uuid), userId, userEmail, userName, plan, likes, confusing, wishlist, screenshot, createdAt, userAgent
+        - Admin endpoint correctly protected: 401 for no auth, 403 for non-admin users
+        - Admin endpoint returns enriched feedback with user object + propertyCount
+        - Feedback sorted by createdAt desc, limit 500
+        - MongoDB _id correctly excluded from response
+        - Admin promotion/demotion via direct MongoDB working as expected
+        - No regressions: auth endpoint still working
+        
+        Backend Beta Feedback feature is production-ready. All critical checks passed.

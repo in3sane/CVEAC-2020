@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import {
   Compass, Users, Crown, Zap, Sparkles, Search, ShieldCheck, Building2, ArrowLeft,
   Loader2, Mail, MoreVertical, LogOut, Moon, Sun, Check, Inbox, Trash2, MapPin,
-  StickyNote, Send, X, AlertTriangle, Clock,
+  StickyNote, Send, X, AlertTriangle, Clock, MessageCircle, Image as ImageIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -137,7 +137,11 @@ export default function AdminPage() {
   // Beta requests
   const [requests, setRequests] = useState([])
   const [loadingReqs, setLoadingReqs] = useState(false)
-  const [reqFilter, setReqFilter] = useState('all') // all, NEW, APPROVED, REJECTED
+  const [reqFilter, setReqFilter] = useState('all')
+  // Feedback
+  const [feedback, setFeedback] = useState([])
+  const [loadingFeedback, setLoadingFeedback] = useState(false)
+  const [feedbackPreview, setFeedbackPreview] = useState(null)
 
   // Auth check
   useEffect(() => {
@@ -177,8 +181,16 @@ export default function AdminPage() {
     } catch (e) { toast.error(e.message) }
     finally { setLoadingReqs(false) }
   }
+  const loadFeedback = async () => {
+    setLoadingFeedback(true)
+    try {
+      const { feedback } = await api('admin/feedback', { token })
+      setFeedback(feedback || [])
+    } catch (e) { toast.error(e.message) }
+    finally { setLoadingFeedback(false) }
+  }
 
-  useEffect(() => { if (authChecked && token) { loadUsers(); loadRequests() } }, [authChecked, token])
+  useEffect(() => { if (authChecked && token) { loadUsers(); loadRequests(); loadFeedback() } }, [authChecked, token])
   useEffect(() => {
     if (!authChecked) return
     const t = setTimeout(() => loadUsers(query), 250)
@@ -376,6 +388,7 @@ The StayPilot Team`
           {[
             { key: 'users', label: 'Users', icon: Users, count: stats?.total },
             { key: 'beta', label: 'Beta Requests', icon: Inbox, count: newCount, accent: newCount > 0 },
+            { key: 'feedback', label: 'Feedback', icon: MessageCircle, count: feedback.length },
           ].map(t => {
             const Icon = t.icon
             const active = tab === t.key
@@ -426,6 +439,14 @@ The StayPilot Team`
           />
         )}
 
+        {tab === 'feedback' && (
+          <FeedbackTab
+            items={feedback}
+            loading={loadingFeedback}
+            onPreview={setFeedbackPreview}
+          />
+        )}
+
         <p className="text-xs text-muted-foreground mt-8 text-center">
           Beta access is currently activated manually. Online payments coming soon.
         </p>
@@ -433,7 +454,108 @@ The StayPilot Team`
 
       <UserNotesSheet user={editingUser} onClose={() => setEditingUser(null)} onSave={saveNotes} />
       <DeleteUserDialog user={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={deleteUser} />
+      <FeedbackPreviewDialog item={feedbackPreview} onClose={() => setFeedbackPreview(null)} />
     </div>
+  )
+}
+
+/* ---------------- Feedback tab ---------------- */
+function FeedbackTab({ items, loading, onPreview }) {
+  return (
+    <Card className="rounded-3xl border-0 luxe-shadow overflow-hidden">
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-muted/40 hover:bg-muted/40">
+              <TableHead className="min-w-[220px]">User</TableHead>
+              <TableHead className="min-w-[280px]">Message</TableHead>
+              <TableHead className="text-right">Properties</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead className="text-right pr-6">Screenshot</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
+              <TableRow><TableCell colSpan={5} className="text-center py-12 text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin mx-auto" />
+              </TableCell></TableRow>
+            ) : items.length === 0 ? (
+              <TableRow><TableCell colSpan={5} className="text-center py-16 text-muted-foreground">
+                <MessageCircle className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                <div className="font-medium">No feedback yet</div>
+                <div className="text-xs">Beta hosts can submit feedback from their dashboard.</div>
+              </TableCell></TableRow>
+            ) : (
+              items.map(f => (
+                <TableRow key={f.id} className="hover:bg-muted/30 align-top">
+                  <TableCell>
+                    <div className="font-medium">{f.userName || '—'}</div>
+                    <div className="text-xs text-muted-foreground flex items-center gap-1 truncate"><Mail className="h-3 w-3 shrink-0" />{f.userEmail}</div>
+                    <div className="mt-1"><PlanBadge plan={f.plan || 'FREE'} /></div>
+                  </TableCell>
+                  <TableCell className="max-w-md">
+                    <div className="space-y-1.5 text-sm">
+                      {f.likes && (
+                        <div className="flex gap-2">
+                          <Sparkles className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                          <div className="whitespace-pre-wrap"><span className="text-muted-foreground text-xs">Likes:</span> {f.likes}</div>
+                        </div>
+                      )}
+                      {f.confusing && (
+                        <div className="flex gap-2">
+                          <span className="h-3.5 w-3.5 rounded-full bg-amber-500 shrink-0 mt-0.5 flex items-center justify-center"><span className="h-1.5 w-1.5 rounded-full bg-white" /></span>
+                          <div className="whitespace-pre-wrap"><span className="text-muted-foreground text-xs">Confusing:</span> {f.confusing}</div>
+                        </div>
+                      )}
+                      {f.wishlist && (
+                        <div className="flex gap-2">
+                          <span className="h-3.5 w-3.5 rounded-full bg-violet-500 shrink-0 mt-0.5 flex items-center justify-center"><span className="h-1.5 w-1.5 rounded-full bg-white" /></span>
+                          <div className="whitespace-pre-wrap"><span className="text-muted-foreground text-xs">Wishlist:</span> {f.wishlist}</div>
+                        </div>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right font-medium">{f.propertyCount}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{relativeTime(f.createdAt)}</TableCell>
+                  <TableCell className="text-right pr-4">
+                    {f.screenshot ? (
+                      <button
+                        onClick={() => onPreview(f)}
+                        className="inline-flex items-center gap-1.5 rounded-full px-3 h-8 text-xs font-medium bg-muted hover:bg-accent transition"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        View
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground/60">—</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+    </Card>
+  )
+}
+
+function FeedbackPreviewDialog({ item, onClose }) {
+  if (!item) return null
+  return (
+    <Dialog open={!!item} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="rounded-3xl sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="font-display text-xl">{item.userName || item.userEmail}'s screenshot</DialogTitle>
+          <DialogDescription className="text-xs">
+            Submitted {relativeTime(item.createdAt)}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="rounded-2xl overflow-hidden border bg-muted">
+          <img src={item.screenshot} alt="Feedback screenshot" className="w-full max-h-[70vh] object-contain" />
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

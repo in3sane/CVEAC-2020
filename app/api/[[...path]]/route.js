@@ -181,6 +181,33 @@ export async function GET(request, { params }) {
       });
     }
 
+    // Admin: list feedback entries (with user info + property counts)
+    if (path === 'admin/feedback') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.is_admin) return err('Forbidden — admin access only', 403);
+      const items = await db.collection('feedback').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(500).toArray();
+      const userIds = [...new Set(items.map(f => f.userId).filter(Boolean))];
+      const usersInDb = userIds.length
+        ? await db.collection('users').find({ id: { $in: userIds } }, { projection: { _id: 0, password: 0 } }).toArray()
+        : [];
+      const userMap = Object.fromEntries(usersInDb.map(x => [x.id, x]));
+      const propCounts = userIds.length
+        ? await db.collection('properties').aggregate([
+            { $match: { hostId: { $in: userIds } } },
+            { $group: { _id: '$hostId', count: { $sum: 1 } } },
+          ]).toArray()
+        : [];
+      const propMap = Object.fromEntries(propCounts.map(p => [p._id, p.count]));
+      const enriched = items.map(f => ({
+        ...f,
+        user: userMap[f.userId] || null,
+        propertyCount: propMap[f.userId] || 0,
+      }));
+      return json({ feedback: enriched, count: enriched.length });
+    }
+
     // Admin: list users (with property counts + search)
     if (path === 'admin/users') {
       const u = getAuthUser(request);
@@ -401,6 +428,36 @@ export async function POST(request, { params }) {
       await db.collection('beta_requests').insertOne(doc);
       delete doc._id;
       return json({ ok: true, request: doc });
+    }
+
+    // Beta feedback (auth required — captures host's user id automatically)
+    if (path === 'feedback') {
+      const u = getAuthUser(request);
+      if (!u) return err('Unauthorized', 401);
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me) return err('Unauthorized', 401);
+      const likes = (body.likes || '').toString().slice(0, 5000);
+      const confusing = (body.confusing || '').toString().slice(0, 5000);
+      const wishlist = (body.wishlist || '').toString().slice(0, 5000);
+      const screenshot = typeof body.screenshot === 'string' && body.screenshot.startsWith('data:image/')
+        ? body.screenshot.slice(0, 4 * 1024 * 1024) // cap ~4MB base64
+        : null;
+      if (!likes.trim() && !confusing.trim() && !wishlist.trim()) {
+        return err('Please answer at least one question', 400);
+      }
+      const doc = {
+        id: uuidv4(),
+        userId: me.id,
+        userEmail: me.email,
+        userName: me.name || '',
+        plan: me.plan || 'FREE',
+        likes, confusing, wishlist, screenshot,
+        createdAt: new Date().toISOString(),
+        userAgent: (request.headers.get('user-agent') || '').slice(0, 250),
+      };
+      await db.collection('feedback').insertOne(doc);
+      delete doc._id;
+      return json({ ok: true, feedback: { ...doc, screenshot: screenshot ? '[stored]' : null } });
     }
 
     if (path === 'auth/register') {

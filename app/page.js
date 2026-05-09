@@ -30,6 +30,7 @@ import { getLimits } from '@/lib/plans'
 import PlanBadge from '@/components/PlanBadge'
 import UpgradeModal from '@/components/UpgradeModal'
 import BetaRequestModal from '@/components/BetaRequestModal'
+import FeedbackModal from '@/components/FeedbackModal'
 
 /* ---------------- Plan context ---------------- */
 const PlanCtx = createContext({
@@ -787,6 +788,7 @@ function Dashboard({ user, token, onLogout }) {
   const [editingId, setEditingId] = useState(null)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [upgradeMeta, setUpgradeMeta] = useState({ reason: '', requiredPlan: 'PRO' })
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
 
   const plan = user?.plan || 'FREE'
   const limits = useMemo(() => getLimits(plan), [plan])
@@ -967,6 +969,21 @@ function Dashboard({ user, token, onLogout }) {
       </Dialog>
 
       <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} currentPlan={plan} reason={upgradeMeta.reason} requiredPlan={upgradeMeta.requiredPlan} userEmail={user?.email} userName={user?.name} />
+      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} token={token} />
+
+      {/* Floating Feedback button (beta) */}
+      <motion.button
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        whileHover={{ scale: 1.04 }}
+        whileTap={{ scale: 0.96 }}
+        onClick={() => setFeedbackOpen(true)}
+        className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-foreground text-background shadow-2xl px-4 h-12 text-sm font-medium hover:opacity-90 group"
+      >
+        <MessageCircle className="h-4 w-4 group-hover:rotate-[-6deg] transition-transform" />
+        <span className="hidden sm:inline">Feedback</span>
+        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-200 border border-violet-400/30 hidden sm:inline">Beta</span>
+      </motion.button>
     </div>
     </PlanCtx.Provider>
   )
