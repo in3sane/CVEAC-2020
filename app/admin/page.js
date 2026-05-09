@@ -30,6 +30,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import api from '@/lib/api'
+import { openMailto, copyEmailPayload } from '@/lib/mailto'
 
 const PLANS = [
   { value: 'FREE', label: 'Free', icon: Sparkles, color: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' },
@@ -273,31 +274,53 @@ export default function AdminPage() {
     } catch (e) { toast.error(e.message) }
   }
 
-  const sendActivationEmail = (req) => {
-    const subject = encodeURIComponent('Your StayPilot PRO Access Has Been Activated')
-    const body = encodeURIComponent(
-`Hi ${req.name || 'there'},
+  const sendActivationEmail = async (req) => {
+    const baseUrl = (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_BASE_URL)
+      || (typeof window !== 'undefined' ? window.location.origin : 'https://staypilot.app')
+    const subject = '🎉 Your StayPilot PRO Beta Access Is Ready'
+    const body = `Hi ${req.name || 'there'},
 
-Welcome to StayPilot — your PRO access has been activated! 🎉
+Great news — your StayPilot Founding Host beta access has been approved 🎉
 
-As one of our Founding Hosts, you now get FREE PRO access for the next 30 days. Here's what you can do with PRO:
+Your PRO beta is now active.
 
-• Unlimited AI Concierge for your guests
-• AI smart suggestions powered by Google Maps
-• Multilingual guest experience (6 languages)
-• Analytics dashboard
-• Custom branding
-• Priority support
+Login here:
+${baseUrl}
 
-Sign in or register at: ${typeof window !== 'undefined' ? window.location.origin : 'https://staypilot.app'}
-Use the same email as this message: ${req.email}
+You now have access to:
+✅ PRO features
+✅ AI Concierge
+✅ Multiple properties
+✅ Local recommendations
+✅ Analytics
 
-Thank you for being one of the first hosts to try StayPilot. Your feedback shapes the product — reply to this email anytime with thoughts, requests or issues.
+If you need help setting up your first property, simply reply to this email.
 
-Welcome aboard,
-The StayPilot Team`
-    )
-    window.location.href = `mailto:${req.email}?subject=${subject}&body=${body}`
+Welcome to StayPilot 🚀
+
+Tomislav
+Founder — StayPilot`
+
+    const opened = openMailto({ to: req.email, subject, body })
+    if (opened) {
+      // Detect if mail client actually handled it: many browsers in iframe or
+      // without a default mailto handler will silently no-op. Offer copy fallback.
+      toast.success('Opening your email client…', {
+        description: 'If nothing opens, click "Copy email" below.',
+        action: {
+          label: 'Copy email',
+          onClick: async () => {
+            const ok = await copyEmailPayload({ to: req.email, subject, body })
+            ok ? toast.success('Email copied to clipboard') : toast.error('Could not copy — please copy manually')
+          },
+        },
+        duration: 8000,
+      })
+    } else {
+      const ok = await copyEmailPayload({ to: req.email, subject, body })
+      if (ok) toast.success('Email copied to clipboard — paste it in your mail app.')
+      else toast.error('Could not open mail client. Please email manually.')
+    }
   }
 
   const deleteRequest = async (req) => {
@@ -764,7 +787,7 @@ function BetaTab({ requests, loading, filter, setFilter, counts, decide, sendEma
                           )}
                           {status === 'APPROVED' && (
                             <Button size="sm" variant="outline" onClick={() => sendEmail(r)} className="rounded-full h-8">
-                              <Send className="h-3 w-3 mr-1" />Send activation email
+                              <Send className="h-3 w-3 mr-1" />Send email manually
                             </Button>
                           )}
                           <DropdownMenu>

@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import api from '@/lib/api'
+import { openMailto } from '@/lib/mailto'
 
 /**
  * Premium beta access request modal.
@@ -63,7 +64,7 @@ export default function BetaRequestModal({
         body: { ...form, plan, source },
       })
       setDone(true)
-      toast.success('Thanks — your request was received. We will contact you shortly.')
+      toast.success('Thanks — we will contact you within 24 hours.')
     } catch (err) {
       toast.error(err?.message || 'Could not send your request')
     } finally {
@@ -206,17 +207,22 @@ export default function BetaRequestModal({
               </div>
               <h3 className="font-display text-2xl tracking-tight">Thanks! 🙏</h3>
               <p className="text-muted-foreground mt-2 max-w-sm mx-auto">
-                Your request was received. We <strong>manually approve Founding Hosts</strong> and will contact you shortly at <strong>{form.email}</strong>.
+                Your request was received at <strong>{form.email}</strong>. We <strong>manually review every Founding Host request</strong> and will contact you within <strong>24 hours</strong>.
               </p>
               <div className="flex gap-2 justify-center mt-6">
                 <Button variant="outline" onClick={handleClose} className="rounded-full">
                   Close
                 </Button>
-                <Button asChild className="rounded-full">
-                  <a href="mailto:hello@staypilot.app">
-                    <Mail className="h-4 w-4 mr-2" />
-                    Contact us
-                  </a>
+                <Button
+                  onClick={() => openMailto({
+                    to: 'tfrancet1985@gmail.com',
+                    subject: 'StayPilot Beta Question',
+                    body: `Hi Tomislav,\n\nI have a question about StayPilot beta:\n\n--------------------------------\n`,
+                  })}
+                  className="rounded-full"
+                >
+                  <Mail className="h-4 w-4 mr-2" />
+                  Contact us
                 </Button>
               </div>
             </motion.div>
