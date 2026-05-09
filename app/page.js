@@ -155,6 +155,7 @@ function Logo({ size = 'md' }) {
 /* ---------------- Landing ---------------- */
 const DEMO_PROPERTY_ID = 'bfb8e3aa-aaa5-4a23-bd5b-417fd9deed0d'
 const BETA_MODE = true
+const INVITE_ONLY_BETA = true
 
 function getDemoUrl() {
   if (typeof window === 'undefined') return ''
@@ -162,23 +163,13 @@ function getDemoUrl() {
   return `${base.replace(/\/$/, '')}/g/${DEMO_PROPERTY_ID}`
 }
 
-function Landing({ onAuth }) {
+function Landing({ onAuth, openBeta }) {
   // Force dark mode on landing for premium feel; restore on unmount
   useEffect(() => {
     const wasDark = document.documentElement.classList.contains('dark')
     document.documentElement.classList.add('dark')
     return () => { if (!wasDark) document.documentElement.classList.remove('dark') }
   }, [])
-
-  const [betaOpen, setBetaOpen] = useState(false)
-  const [betaPlan, setBetaPlan] = useState('PRO')
-  const [betaSource, setBetaSource] = useState('pricing')
-
-  const openBeta = (plan = 'PRO', source = 'pricing') => {
-    setBetaPlan(plan)
-    setBetaSource(source)
-    setBetaOpen(true)
-  }
 
   const scrollTo = (id) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -193,8 +184,8 @@ function Landing({ onAuth }) {
         <div className="absolute bottom-0 left-1/3 h-[400px] w-[400px] rounded-full bg-emerald-500/10 blur-[120px]" />
       </div>
 
-      <LandingNav onAuth={onAuth} scrollTo={scrollTo} />
-      <Hero onAuth={onAuth} scrollTo={scrollTo} />
+      <LandingNav onAuth={onAuth} scrollTo={scrollTo} openBeta={openBeta} />
+      <Hero onAuth={onAuth} scrollTo={scrollTo} openBeta={openBeta} />
       <Features />
       <HowItWorks />
       <LiveDemo />
@@ -202,20 +193,13 @@ function Landing({ onAuth }) {
       {!BETA_MODE && <FoundingHosts onAuth={onAuth} openBeta={openBeta} />}
       <Testimonials />
       <FAQ />
-      <CTAFooter onAuth={onAuth} />
+      <CTAFooter onAuth={onAuth} openBeta={openBeta} />
       <LandingFooter />
-
-      <BetaRequestModal
-        open={betaOpen}
-        onClose={() => setBetaOpen(false)}
-        plan={betaPlan}
-        source={betaSource}
-      />
     </div>
   )
 }
 
-function LandingNav({ onAuth, scrollTo }) {
+function LandingNav({ onAuth, scrollTo, openBeta }) {
   const [scrolled, setScrolled] = useState(false)
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
@@ -236,21 +220,49 @@ function LandingNav({ onAuth, scrollTo }) {
         </nav>
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={() => onAuth('login')} className="text-zinc-300 hover:text-white hover:bg-white/5 rounded-full">Sign in</Button>
-          <Button size="sm" onClick={() => onAuth('register')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200">Get started</Button>
+          {INVITE_ONLY_BETA ? (
+            <Button
+              size="sm"
+              onClick={() => openBeta?.('PRO', 'nav')}
+              className="rounded-full bg-gradient-to-r from-amber-300 to-rose-200 hover:opacity-95 text-zinc-900 font-semibold border-0"
+            >
+              <Sparkles className="h-3.5 w-3.5 mr-1.5" />Request Access
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => onAuth('register')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200">Get started</Button>
+          )}
         </div>
       </div>
     </header>
   )
 }
 
-function Hero({ onAuth, scrollTo }) {
+function Hero({ onAuth, scrollTo, openBeta }) {
+  const [stats, setStats] = useState({ limit: 25, approved: 0, remaining: 25, full: false })
+  useEffect(() => {
+    if (INVITE_ONLY_BETA || BETA_MODE) {
+      api('founding-hosts/stats').then(setStats).catch(() => {})
+    }
+  }, [])
   return (
     <section className="container pt-12 md:pt-20 pb-24 md:pb-32 relative">
       <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }} className="relative z-10">
-          <Badge variant="outline" className="rounded-full border-white/15 bg-white/5 text-zinc-300 px-3 py-1.5 mb-6 backdrop-blur">
-            <Sparkles className="h-3 w-3 mr-1.5 text-amber-400" /> AI-powered digital concierge
-          </Badge>
+          {INVITE_ONLY_BETA ? (
+            <div className="flex flex-wrap items-center gap-2 mb-6">
+              <Badge variant="outline" className="rounded-full border-amber-300/30 bg-amber-300/10 text-amber-200 px-3 py-1.5 backdrop-blur">
+                <Sparkles className="h-3 w-3 mr-1.5" /> Limited beta access available
+              </Badge>
+              <Badge variant="outline" className="rounded-full border-white/10 bg-white/5 text-zinc-300 px-3 py-1.5 backdrop-blur">
+                <Crown className="h-3 w-3 mr-1.5 text-amber-300" />
+                FREE PRO access for first {stats.limit} hosts
+              </Badge>
+            </div>
+          ) : (
+            <Badge variant="outline" className="rounded-full border-white/15 bg-white/5 text-zinc-300 px-3 py-1.5 mb-6 backdrop-blur">
+              <Sparkles className="h-3 w-3 mr-1.5 text-amber-400" /> AI-powered digital concierge
+            </Badge>
+          )}
           <h1 className="font-display text-5xl md:text-7xl lg:text-[5.5rem] tracking-tight leading-[0.98] font-semibold">
             AI Digital Concierge
             <span className="block bg-gradient-to-r from-amber-300 via-amber-200 to-rose-200 bg-clip-text text-transparent italic mt-2">
@@ -260,13 +272,55 @@ function Hero({ onAuth, scrollTo }) {
           <p className="mt-7 text-lg md:text-xl text-zinc-400 leading-relaxed max-w-xl">
             Upgrade your guest experience with QR-powered digital guides, local recommendations, multilingual support, and an AI concierge that answers in seconds — 24/7.
           </p>
+
+          {INVITE_ONLY_BETA && (
+            <div className="mt-7 max-w-md">
+              <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5">
+                <span><strong className="text-zinc-100">{stats.approved}/{stats.limit}</strong> spots taken</span>
+                <span className="text-amber-200 font-semibold">
+                  {stats.full ? 'Beta full' : `${stats.remaining} left`}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-white/[0.05] overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100, Math.round((stats.approved / Math.max(1, stats.limit)) * 100))}%` }}
+                  transition={{ duration: 1.2, ease: 'easeOut' }}
+                  className="h-full bg-gradient-to-r from-amber-300 to-rose-200"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="mt-10 flex flex-wrap gap-3">
-            <Button size="lg" onClick={() => scrollTo('demo')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200 px-7 h-12">
-              Try Demo <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
-            <Button size="lg" variant="outline" onClick={() => onAuth('register')} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 px-7 h-12">
-              Get Early Access
-            </Button>
+            {INVITE_ONLY_BETA ? (
+              <>
+                <Button
+                  size="lg"
+                  onClick={() => openBeta?.('PRO', 'hero')}
+                  className="rounded-full bg-gradient-to-r from-amber-300 to-rose-200 hover:opacity-95 text-zinc-900 font-semibold border-0 px-7 h-12"
+                >
+                  🚀 Get Free Beta Access <ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => scrollTo('demo')}
+                  className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 px-7 h-12"
+                >
+                  View Live Demo
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="lg" onClick={() => scrollTo('demo')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200 px-7 h-12">
+                  Try Demo <ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+                <Button size="lg" variant="outline" onClick={() => onAuth('register')} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 px-7 h-12">
+                  Get Early Access
+                </Button>
+              </>
+            )}
           </div>
           <div className="mt-12 flex items-center gap-8 text-sm text-zinc-500">
             <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-emerald-400" />No app to install</div>
@@ -383,10 +437,12 @@ function LiveDemo() {
         <div className="absolute -top-20 -right-20 h-80 w-80 rounded-full bg-amber-400/10 blur-3xl" />
         <div className="grid lg:grid-cols-2 gap-12 items-center relative">
           <div>
-            <SectionLabel>Live demo</SectionLabel>
-            <h2 className="font-display text-4xl md:text-5xl tracking-tight">Scan the code. <br /><span className="text-zinc-500">See it live.</span></h2>
+            <SectionLabel>Real guest experience</SectionLabel>
+            <h2 className="font-display text-4xl md:text-5xl tracking-tight">
+              See exactly what your <br /><span className="text-zinc-500">guests will experience.</span>
+            </h2>
             <p className="mt-5 text-zinc-400 leading-relaxed">
-              This is a real guest experience for a real property. Open it on your phone, copy the WiFi, talk to the AI concierge, switch language, ask for restaurants nearby. No login. No install.
+              Scan the QR code and instantly test the full guest experience: WiFi, AI concierge, local recommendations, house information and more. <strong className="text-zinc-300">No app install required.</strong>
             </p>
             <div className="mt-8 flex items-center gap-5">
               <div className="bg-white p-4 rounded-2xl shadow-2xl">
@@ -809,7 +865,7 @@ function FAQ() {
   )
 }
 
-function CTAFooter({ onAuth }) {
+function CTAFooter({ onAuth, openBeta }) {
   return (
     <section className="container py-24 md:py-32">
       <div className="rounded-[2.5rem] border border-white/10 bg-gradient-to-br from-amber-300/10 via-zinc-900 to-violet-500/10 p-12 md:p-20 text-center relative overflow-hidden">
@@ -817,18 +873,37 @@ function CTAFooter({ onAuth }) {
         <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
           <Sparkles className="h-8 w-8 text-amber-300 mx-auto mb-5" />
           <h2 className="font-display text-4xl md:text-7xl tracking-tight max-w-3xl mx-auto leading-[0.95]">
-            Start Free Today.
+            {INVITE_ONLY_BETA ? 'Be a Founding Host.' : 'Start Free Today.'}
           </h2>
           <p className="mt-6 text-lg text-zinc-400 max-w-xl mx-auto">
-            Join hosts who replaced their paper guidebook with a premium AI concierge. No credit card required.
+            {INVITE_ONLY_BETA
+              ? 'Limited beta access. Get FREE PRO during beta and help shape the future of guest experience.'
+              : 'Join hosts who replaced their paper guidebook with a premium AI concierge. No credit card required.'}
           </p>
           <div className="mt-10 flex flex-wrap justify-center gap-3">
-            <Button size="lg" onClick={() => onAuth('register')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200 px-8 h-12">
-              Sign up free <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
-            <Button size="lg" variant="outline" onClick={() => onAuth('login')} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 px-8 h-12">
-              Sign in
-            </Button>
+            {INVITE_ONLY_BETA ? (
+              <>
+                <Button
+                  size="lg"
+                  onClick={() => openBeta?.('PRO', 'cta-footer')}
+                  className="rounded-full bg-gradient-to-r from-amber-300 to-rose-200 hover:opacity-95 text-zinc-900 font-semibold border-0 px-8 h-12"
+                >
+                  <Sparkles className="h-4 w-4 mr-2" />Request Beta Access
+                </Button>
+                <Button size="lg" variant="outline" onClick={() => onAuth('login')} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 px-8 h-12">
+                  Sign in
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="lg" onClick={() => onAuth('register')} className="rounded-full bg-white text-zinc-900 hover:bg-zinc-200 px-8 h-12">
+                  Sign up free <ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+                <Button size="lg" variant="outline" onClick={() => onAuth('login')} className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/10 px-8 h-12">
+                  Sign in
+                </Button>
+              </>
+            )}
           </div>
         </motion.div>
       </div>
@@ -854,14 +929,18 @@ function LandingFooter() {
 }
 
 /* ---------------- Auth Modal ---------------- */
-function AuthDialog({ open, mode, onClose, onSuccess }) {
-  const [tab, setTab] = useState(mode || 'login')
+function AuthDialog({ open, mode, onClose, onSuccess, openBeta }) {
+  // Force login when invite-only beta is active (registration is request-only)
+  const initialTab = INVITE_ONLY_BETA ? 'login' : (mode || 'login')
+  const [tab, setTab] = useState(initialTab)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(false)
 
-  useEffect(() => { setTab(mode || 'login') }, [mode, open])
+  useEffect(() => {
+    setTab(INVITE_ONLY_BETA ? 'login' : (mode || 'login'))
+  }, [mode, open])
 
   const submit = async (e) => {
     e.preventDefault()
@@ -872,7 +951,16 @@ function AuthDialog({ open, mode, onClose, onSuccess }) {
       const { token, user } = await api(path, { method: 'POST', body })
       onSuccess(token, user)
       toast.success(tab === 'login' ? 'Welcome back!' : 'Account created!')
-    } catch (e) { toast.error(e.message) }
+    } catch (e) {
+      // Special handling for invite-only registration block
+      if (e?.code === 'invite_only') {
+        toast.error('Registration is invite-only during beta.', {
+          description: 'Tap "Request Beta Access" to apply for a Founding Host spot.',
+        })
+      } else {
+        toast.error(e.message)
+      }
+    }
     finally { setLoading(false) }
   }
 
@@ -880,19 +968,27 @@ function AuthDialog({ open, mode, onClose, onSuccess }) {
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md rounded-3xl">
         <DialogHeader>
-          <DialogTitle className="font-display text-2xl">{tab === 'login' ? 'Welcome back' : 'Create your host account'}</DialogTitle>
+          <DialogTitle className="font-display text-2xl">
+            {INVITE_ONLY_BETA
+              ? 'Sign in'
+              : (tab === 'login' ? 'Welcome back' : 'Create your host account')}
+          </DialogTitle>
           <DialogDescription>
-            {tab === 'login' ? 'Sign in to manage your properties.' : 'Join StayPilot in seconds. No credit card required.'}
+            {INVITE_ONLY_BETA
+              ? 'StayPilot is currently in invite-only beta. Sign in if you have an approved account.'
+              : (tab === 'login' ? 'Sign in to manage your properties.' : 'Join StayPilot in seconds. No credit card required.')}
           </DialogDescription>
         </DialogHeader>
-        <Tabs value={tab} onValueChange={setTab} className="mt-2">
-          <TabsList className="grid grid-cols-2 w-full rounded-full">
-            <TabsTrigger value="login" className="rounded-full">Sign in</TabsTrigger>
-            <TabsTrigger value="register" className="rounded-full">Sign up</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        {!INVITE_ONLY_BETA && (
+          <Tabs value={tab} onValueChange={setTab} className="mt-2">
+            <TabsList className="grid grid-cols-2 w-full rounded-full">
+              <TabsTrigger value="login" className="rounded-full">Sign in</TabsTrigger>
+              <TabsTrigger value="register" className="rounded-full">Sign up</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
         <form onSubmit={submit} className="space-y-3 mt-4">
-          {tab === 'register' && (
+          {tab === 'register' && !INVITE_ONLY_BETA && (
             <div className="space-y-1.5">
               <Label htmlFor="name">Name</Label>
               <Input id="name" value={name} onChange={e => setName(e.target.value)} placeholder="Sofia" className="rounded-xl" />
@@ -910,6 +1006,19 @@ function AuthDialog({ open, mode, onClose, onSuccess }) {
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (tab === 'login' ? 'Sign in' : 'Create account')}
           </Button>
         </form>
+        {INVITE_ONLY_BETA && (
+          <div className="mt-4 pt-4 border-t text-center">
+            <p className="text-xs text-muted-foreground mb-2">Don't have access yet?</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => { onClose(); setTimeout(() => openBeta?.('PRO', 'auth-dialog'), 220) }}
+              className="rounded-full"
+            >
+              <Sparkles className="h-3.5 w-3.5 mr-1.5" />Request Beta Access
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   )
@@ -2385,6 +2494,10 @@ function AITestSheet({ open, onClose, propertyId, propertyName }) {
 function App() {
   const auth = useAuth()
   const [authMode, setAuthMode] = useState(null)
+  const [betaState, setBetaState] = useState({ open: false, plan: 'PRO', source: 'unknown' })
+
+  const openBeta = (plan = 'PRO', source = 'unknown') => setBetaState({ open: true, plan, source })
+  const closeBeta = () => setBetaState(s => ({ ...s, open: false }))
 
   if (auth.loading) return (
     <div className="min-h-screen flex items-center justify-center">
@@ -2396,8 +2509,20 @@ function App() {
 
   return (
     <>
-      <Landing onAuth={(m) => setAuthMode(m)} />
-      <AuthDialog open={!!authMode} mode={authMode} onClose={() => setAuthMode(null)} onSuccess={(t, u) => { auth.login(t, u); setAuthMode(null) }} />
+      <Landing onAuth={(m) => setAuthMode(m)} openBeta={openBeta} />
+      <AuthDialog
+        open={!!authMode}
+        mode={authMode}
+        onClose={() => setAuthMode(null)}
+        onSuccess={(t, u) => { auth.login(t, u); setAuthMode(null) }}
+        openBeta={openBeta}
+      />
+      <BetaRequestModal
+        open={betaState.open}
+        onClose={closeBeta}
+        plan={betaState.plan}
+        source={betaState.source}
+      />
     </>
   )
 }

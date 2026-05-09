@@ -414,13 +414,14 @@ export async function POST(request, { params }) {
       const email = (body.email || '').toString().trim().toLowerCase().slice(0, 200);
       const message = (body.message || '').toString().slice(0, 2000);
       const propertiesCount = (body.propertiesCount || body.properties || '').toString().slice(0, 50);
+      const propertyType = (body.propertyType || '').toString().trim().slice(0, 60);
       const location = (body.location || '').toString().trim().slice(0, 200);
       const plan = ['PRO', 'PREMIUM'].includes((body.plan || '').toUpperCase()) ? body.plan.toUpperCase() : 'PRO';
       if (!name) return err('Name is required', 400);
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Valid email is required', 400);
       const doc = {
         id: uuidv4(),
-        name, email, message, propertiesCount, location, plan,
+        name, email, message, propertiesCount, propertyType, location, plan,
         source: (body.source || 'pricing').toString().slice(0, 60),
         userAgent: (request.headers.get('user-agent') || '').slice(0, 250),
         createdAt: new Date().toISOString(),
@@ -473,6 +474,15 @@ export async function POST(request, { params }) {
       const pendingBeta = await db.collection('beta_requests').findOne({
         email: email.toLowerCase(), status: 'APPROVED', pendingActivation: true,
       });
+      // Invite-only beta gate: block self-signup unless email has an APPROVED beta request,
+      // or is on the admin allowlist. Toggle via INVITE_ONLY_BETA env var (default ON).
+      const inviteOnly = (process.env.INVITE_ONLY_BETA || 'true').toLowerCase() !== 'false';
+      if (inviteOnly && !pendingBeta && !isAdmin) {
+        return NextResponse.json({
+          error: 'Registration is invite-only during beta. Please request Founding Hosts access first.',
+          code: 'invite_only',
+        }, { status: 403 });
+      }
       const user = {
         id,
         email: email.toLowerCase(),

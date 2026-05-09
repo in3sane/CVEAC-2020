@@ -35,6 +35,7 @@ export default function BetaRequestModal({
   const [form, setForm] = useState({
     name: defaultName,
     email: defaultEmail,
+    propertyType: '',
     propertiesCount: '',
     location: '',
     message: '',
@@ -42,7 +43,7 @@ export default function BetaRequestModal({
 
   const reset = () => {
     setDone(false)
-    setForm({ name: defaultName, email: defaultEmail, propertiesCount: '', location: '', message: '' })
+    setForm({ name: defaultName, email: defaultEmail, propertyType: '', propertiesCount: '', location: '', message: '' })
   }
 
   const handleClose = () => {
@@ -62,7 +63,7 @@ export default function BetaRequestModal({
         body: { ...form, plan, source },
       })
       setDone(true)
-      toast.success('Request received — we will be in touch soon!')
+      toast.success('Thanks — your request was received. We will contact you shortly.')
     } catch (err) {
       toast.error(err?.message || 'Could not send your request')
     } finally {
@@ -94,18 +95,17 @@ export default function BetaRequestModal({
                   </span>
                 </div>
                 <DialogTitle className="font-display text-3xl tracking-tight">
-                  Join the StayPilot Beta
+                  Join Founding Hosts Beta
                 </DialogTitle>
                 <DialogDescription className="text-base mt-2">
-                  StayPilot is currently in beta. Leave your information and we will activate your{' '}
-                  <strong>{plan}</strong> access manually within 24 hours.
+                  Get FREE PRO access during beta. Limited spots available.
                 </DialogDescription>
               </DialogHeader>
 
               <form onSubmit={submit} className="mt-6 space-y-4">
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label className="text-xs">Your name</Label>
+                    <Label className="text-xs">Full name</Label>
                     <Input
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -127,7 +127,24 @@ export default function BetaRequestModal({
                 </div>
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label className="text-xs">How many properties do you manage?</Label>
+                    <Label className="text-xs">Property type</Label>
+                    <select
+                      value={form.propertyType}
+                      onChange={(e) => setForm({ ...form, propertyType: e.target.value })}
+                      className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      <option value="">Select type…</option>
+                      <option value="Apartment">Apartment</option>
+                      <option value="Villa">Villa</option>
+                      <option value="House">House</option>
+                      <option value="Holiday home">Holiday home</option>
+                      <option value="Boutique hotel">Boutique hotel</option>
+                      <option value="B&amp;B">B&amp;B</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Number of properties</Label>
                     <Input
                       value={form.propertiesCount}
                       onChange={(e) => setForm({ ...form, propertiesCount: e.target.value })}
@@ -135,18 +152,18 @@ export default function BetaRequestModal({
                       className="rounded-xl"
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Location</Label>
-                    <Input
-                      value={form.location}
-                      onChange={(e) => setForm({ ...form, location: e.target.value })}
-                      placeholder="e.g. Istria, Croatia"
-                      className="rounded-xl"
-                    />
-                  </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Anything we should know? (optional)</Label>
+                  <Label className="text-xs">Location</Label>
+                  <Input
+                    value={form.location}
+                    onChange={(e) => setForm({ ...form, location: e.target.value })}
+                    placeholder="e.g. Istria, Croatia"
+                    className="rounded-xl"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Short message (optional)</Label>
                   <Textarea
                     rows={3}
                     value={form.message}
@@ -169,12 +186,12 @@ export default function BetaRequestModal({
                   ) : (
                     <>
                       <Sparkles className="h-4 w-4 mr-2" />
-                      Send Request
+                      Request Beta Access
                     </>
                   )}
                 </Button>
                 <p className="text-[11px] text-muted-foreground text-center">
-                  Beta access is currently activated manually. Online payments coming soon.
+                  Founding Hosts are approved manually. Limited spots available.
                 </p>
               </form>
             </>
@@ -187,10 +204,9 @@ export default function BetaRequestModal({
               <div className="h-16 w-16 mx-auto rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center shadow-lg mb-4">
                 <Check className="h-7 w-7 text-white" />
               </div>
-              <h3 className="font-display text-2xl tracking-tight">You're on the list 🎉</h3>
+              <h3 className="font-display text-2xl tracking-tight">Thanks! 🙏</h3>
               <p className="text-muted-foreground mt-2 max-w-sm mx-auto">
-                We'll review your request and activate <strong>{plan}</strong> access within 24
-                hours. Watch your inbox at <strong>{form.email}</strong>.
+                Your request was received. We <strong>manually approve Founding Hosts</strong> and will contact you shortly at <strong>{form.email}</strong>.
               </p>
               <div className="flex gap-2 justify-center mt-6">
                 <Button variant="outline" onClick={handleClose} className="rounded-full">

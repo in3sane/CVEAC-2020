@@ -108,6 +108,115 @@ user_problem_statement: |
   (no install needed) with WiFi, check-in info, local guide, and an AI concierge powered by GPT-5.
 
 backend:
+  - task: "Invite-only beta registration gate + propertyType field"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js + /app/components/BetaRequestModal.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: |
+            Server-side invite-only gate added in POST /api/auth/register:
+              - Reads INVITE_ONLY_BETA env var (default true).
+              - Blocks registration with 403 + code 'invite_only' UNLESS:
+                a) email matches ADMIN_EMAILS allowlist, OR
+                b) an APPROVED beta_request with pendingActivation=true exists for that email.
+              - Approved-after-request flow: admin approves beta_request → user registers
+                → server allows, applies PRO trial, sets welcomePending=true.
+              - Login flow is unchanged (existing approved users sign in normally).
+            Beta request endpoint (POST /api/beta-request):
+              - New optional field `propertyType` (string, max 60 chars) persisted on doc.
+              - Existing fields unchanged.
+            Manual smoke from screenshot test:
+              - Random email POST /api/auth/register → 403
+              - Body: { error: 'Registration is invite-only during beta. Please request Founding Hosts access first.', code: 'invite_only' }
+            Test admin still works: admintest@staypilot.app / admin1234
+        - working: true
+          agent: "testing"
+          comment: |
+            ✅ ALL INVITE-ONLY BETA REGISTRATION GATE + PROPERTYTYPE TESTS PASSED (7/7)
+            
+            Comprehensive backend testing completed for invite-only beta registration gate and propertyType field.
+            Test file: /app/test_invite_only.py
+            
+            Test Coverage Summary:
+            
+            ✅ TEST 1: Random self-registration blocked (3 assertions)
+               - POST /api/auth/register with random email returns 403
+               - Response body includes {error, code:'invite_only'}
+               - Error message contains "invite-only"
+               - Invite-only gate working correctly
+            
+            ✅ TEST 2: Login works for existing user (4 assertions)
+               - POST /api/auth/login with freetest@staypilot.app returns 200
+               - Response includes token and user object
+               - User email and plan correctly returned
+               - Login flow unchanged by invite-only gate
+            
+            ✅ TEST 3: Approved-pending beta unlocks registration (13 assertions)
+               - Step 1: POST /api/beta-request with propertyType='Villa' returns 200
+               - Beta request created with id and propertyType persisted
+               - Step 2: Admin login successful (admintest@staypilot.app)
+               - Step 3: PUT /api/admin/beta-requests/:id with status=APPROVED returns 200
+               - Beta request status updated to APPROVED with pendingActivation=true
+               - Step 4: POST /api/auth/register with approved email returns 200
+               - Registration successful with token and user (plan=PRO)
+               - Step 5: GET /api/auth/me confirms all flags set correctly:
+                 * plan = PRO
+                 * foundingHost = true
+                 * trialActive = true
+                 * welcomePending = true
+               - Approved-after-request flow working correctly
+            
+            ✅ TEST 4: Duplicate registration blocked (2 assertions)
+               - POST /api/auth/register with same email returns 409
+               - Error message contains "already registered"
+               - Duplicate email protection working
+            
+            ✅ TEST 5: propertyType persistence and validation (9 assertions)
+               - Test 5a: GET /api/admin/beta-requests returns beta requests
+               - Found beta request with propertyType='Villa' from test 3
+               - propertyType persisted correctly in database
+               - Test 5b: POST /api/beta-request without propertyType returns 200
+               - propertyType defaults to empty string when omitted
+               - Test 5c: POST /api/beta-request with 100-char propertyType returns 200
+               - propertyType truncated to 60 chars (max length enforced)
+               - All propertyType validation rules working
+            
+            ✅ TEST 6: Beta request validation regression (4 assertions)
+               - Test 6a: POST /api/beta-request without name returns 400
+               - Error message contains "name"
+               - Test 6b: POST /api/beta-request with invalid email returns 400
+               - Error message contains "email"
+               - All validation rules working correctly
+            
+            ✅ TEST 7: Regression smoke tests (6 assertions)
+               - Test 7a: GET /api/founding-hosts/stats returns 200
+               - Response includes {limit, approved, remaining, full}
+               - Founding hosts: 11/25 approved (14 remaining)
+               - Test 7b: GET /api/admin/users with admin token returns 200
+               - Response includes users array (47 users found)
+               - No regressions from new features
+            
+            KEY FINDINGS:
+            - ✅ INVITE_ONLY_BETA defaults to "true" (invite-only ON)
+            - ✅ Random self-registration correctly blocked with 403 + code 'invite_only'
+            - ✅ Approved beta requests unlock registration with PRO trial + foundingHost flags
+            - ✅ Login flow unchanged (existing users can still login)
+            - ✅ propertyType field working correctly (persisted, defaults to empty, truncated to 60 chars)
+            - ✅ Beta request validation working (name required, email required + regex)
+            - ✅ Duplicate email protection working (409)
+            - ✅ No regressions in existing endpoints
+            
+            Minor observation (not a blocker):
+            - Resend email delivery fails for non-verified recipients (expected in sandbox mode)
+            - PRO activation succeeds regardless of email delivery status (graceful degradation)
+            
+            All critical flows verified. Invite-only beta registration gate + propertyType field is production-ready.
+
   - task: "Resend approval email + welcome modal flow"
     implemented: true
     working: true
@@ -735,7 +844,7 @@ metadata:
 
 test_plan:
   current_focus:
-    - "Resend approval email + welcome modal flow"
+    - "Invite-only beta registration gate + propertyType field"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -1317,3 +1426,40 @@ agent_communication:
         - This is acceptable - frontend can fetch via GET /auth/me
         
         Backend Resend approval email + welcome modal flow is production-ready. All critical checks passed.
+
+
+    - agent: "testing"
+      message: |
+        🎉 INVITE-ONLY BETA REGISTRATION GATE + PROPERTYTYPE FIELD TESTING COMPLETE - ALL 7 TESTS PASSED!
+        
+        Comprehensive test suite created at /app/test_invite_only.py and executed successfully.
+        
+        Test Coverage Summary:
+        ✅ TEST 1: Random self-registration blocked (3 assertions)
+        ✅ TEST 2: Login works for existing user (4 assertions)
+        ✅ TEST 3: Approved-pending beta unlocks registration (13 assertions)
+        ✅ TEST 4: Duplicate registration blocked (2 assertions)
+        ✅ TEST 5: propertyType persistence and validation (9 assertions)
+        ✅ TEST 6: Beta request validation regression (4 assertions)
+        ✅ TEST 7: Regression smoke tests (6 assertions)
+        
+        Key Findings:
+        - ✅ INVITE_ONLY_BETA defaults to "true" (invite-only ON)
+        - ✅ Random self-registration correctly blocked with 403 + code 'invite_only'
+        - ✅ Error message: "Registration is invite-only during beta. Please request Founding Hosts access first."
+        - ✅ Approved beta requests unlock registration with PRO trial + foundingHost flags
+        - ✅ Login flow unchanged (existing users can still login)
+        - ✅ propertyType field working correctly:
+          * Persisted in beta_requests collection
+          * Defaults to empty string when omitted
+          * Truncated to 60 chars max length
+        - ✅ Beta request validation working (name required, email required + regex)
+        - ✅ Duplicate email protection working (409)
+        - ✅ Founding hosts stats: 11/25 approved (14 remaining)
+        - ✅ No regressions in existing endpoints
+        
+        Minor observation (not a blocker):
+        - Resend email delivery fails for non-verified recipients (expected in sandbox mode)
+        - PRO activation succeeds regardless of email delivery status (graceful degradation)
+        
+        Backend invite-only beta registration gate + propertyType field is production-ready. All critical checks passed.
