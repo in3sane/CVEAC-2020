@@ -282,10 +282,12 @@ export default function AdminPage() {
 
 Great news — your StayPilot Founding Host beta access has been approved 🎉
 
-Your PRO beta is now active.
+Your PRO beta is now active for 30 days.
 
-Login here:
+To finish setup, please activate your account here:
 ${baseUrl}
+
+(First time? Click "Sign in", switch to the "Activate beta" tab and set your password.)
 
 You now have access to:
 ✅ PRO features

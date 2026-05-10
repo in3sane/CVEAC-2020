@@ -930,38 +930,65 @@ function LandingFooter() {
 
 /* ---------------- Auth Modal ---------------- */
 function AuthDialog({ open, mode, onClose, onSuccess, openBeta }) {
-  // Force login when invite-only beta is active (registration is request-only)
-  const initialTab = INVITE_ONLY_BETA ? 'login' : (mode || 'login')
-  const [tab, setTab] = useState(initialTab)
+  // In invite-only mode the two tabs are "Sign in" (existing users) and
+  // "Activate beta" (approved Founding Hosts that need to create their account).
+  // Default tab honors the requested mode: "register" → activate, otherwise login.
+  const computedInitial = (mode === 'register' ? (INVITE_ONLY_BETA ? 'activate' : 'register') : 'login')
+  const [tab, setTab] = useState(computedInitial)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(false)
+  const [needsActivate, setNeedsActivate] = useState(false)
 
   useEffect(() => {
-    setTab(INVITE_ONLY_BETA ? 'login' : (mode || 'login'))
+    setTab(mode === 'register' ? (INVITE_ONLY_BETA ? 'activate' : 'register') : 'login')
+    setNeedsActivate(false)
   }, [mode, open])
 
   const submit = async (e) => {
     e.preventDefault()
     setLoading(true)
+    setNeedsActivate(false)
     try {
-      const path = tab === 'login' ? 'auth/login' : 'auth/register'
-      const body = tab === 'login' ? { email, password } : { email, password, name }
+      const isLogin = tab === 'login'
+      const path = isLogin ? 'auth/login' : 'auth/register'
+      const body = isLogin ? { email, password } : { email, password, name: name || email.split('@')[0] }
       const { token, user } = await api(path, { method: 'POST', body })
       onSuccess(token, user)
-      toast.success(tab === 'login' ? 'Welcome back!' : 'Account created!')
-    } catch (e) {
-      // Special handling for invite-only registration block
-      if (e?.code === 'invite_only') {
-        toast.error('Registration is invite-only during beta.', {
-          description: 'Tap "Request Beta Access" to apply for a Founding Host spot.',
+      toast.success(isLogin ? 'Welcome back!' : '🎉 Account activated — welcome to PRO!')
+    } catch (err) {
+      // Smart hint: invalid credentials in invite-only mode usually means
+      // the user was approved but hasn't created their password yet.
+      if (tab === 'login' && INVITE_ONLY_BETA && /invalid/i.test(err.message || '')) {
+        setNeedsActivate(true)
+        toast.error('No account found for this email.', {
+          description: 'If you were approved as a Founding Host, switch to "Activate beta" to set your password.',
+          duration: 7000,
+        })
+      } else if (err?.code === 'invite_only') {
+        toast.error('Your email is not approved yet.', {
+          description: 'Click "Request Beta Access" below to apply for a Founding Host spot.',
+          duration: 7000,
         })
       } else {
-        toast.error(e.message)
+        toast.error(err.message)
       }
     }
     finally { setLoading(false) }
+  }
+
+  const titleByTab = {
+    login: 'Sign in',
+    activate: 'Activate beta access',
+    register: 'Create your host account',
+  }
+  const descByTab = {
+    login: INVITE_ONLY_BETA
+      ? 'Sign in to manage your properties. If you were just approved, switch to "Activate beta".'
+      : 'Sign in to manage your properties.',
+    activate: 'Set your password to activate your Founding Host PRO access.',
+    register: 'Join StayPilot in seconds. No credit card required.',
   }
 
   return (
@@ -969,43 +996,86 @@ function AuthDialog({ open, mode, onClose, onSuccess, openBeta }) {
       <DialogContent className="sm:max-w-md rounded-3xl">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl">
-            {INVITE_ONLY_BETA
-              ? 'Sign in'
-              : (tab === 'login' ? 'Welcome back' : 'Create your host account')}
+            {titleByTab[tab] || 'Sign in'}
           </DialogTitle>
-          <DialogDescription>
-            {INVITE_ONLY_BETA
-              ? 'StayPilot is currently in invite-only beta. Sign in if you have an approved account.'
-              : (tab === 'login' ? 'Sign in to manage your properties.' : 'Join StayPilot in seconds. No credit card required.')}
-          </DialogDescription>
+          <DialogDescription>{descByTab[tab]}</DialogDescription>
         </DialogHeader>
-        {!INVITE_ONLY_BETA && (
-          <Tabs value={tab} onValueChange={setTab} className="mt-2">
-            <TabsList className="grid grid-cols-2 w-full rounded-full">
-              <TabsTrigger value="login" className="rounded-full">Sign in</TabsTrigger>
-              <TabsTrigger value="register" className="rounded-full">Sign up</TabsTrigger>
-            </TabsList>
-          </Tabs>
+
+        <Tabs value={tab} onValueChange={(v) => { setTab(v); setNeedsActivate(false) }} className="mt-2">
+          <TabsList className="grid grid-cols-2 w-full rounded-full">
+            <TabsTrigger value="login" className="rounded-full">Sign in</TabsTrigger>
+            <TabsTrigger value={INVITE_ONLY_BETA ? 'activate' : 'register'} className="rounded-full">
+              {INVITE_ONLY_BETA ? 'Activate beta' : 'Sign up'}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {/* Smart hint banner: shows after a failed login when invite-only is on */}
+        {needsActivate && (
+          <div className="mt-3 rounded-xl border border-amber-300/40 bg-amber-50 dark:bg-amber-950/30 p-3 flex items-start gap-2 text-sm">
+            <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <div className="font-medium text-amber-900 dark:text-amber-200">Approved but no password yet?</div>
+              <div className="text-xs text-amber-800/80 dark:text-amber-200/80 mt-0.5">
+                Switch to <strong>Activate beta</strong> to set your password and finish setup.
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => { setTab('activate'); setNeedsActivate(false) }}
+              className="rounded-full h-7 text-xs"
+            >
+              Activate beta
+            </Button>
+          </div>
         )}
+
         <form onSubmit={submit} className="space-y-3 mt-4">
-          {tab === 'register' && !INVITE_ONLY_BETA && (
+          {(tab === 'register' || tab === 'activate') && !INVITE_ONLY_BETA && (
             <div className="space-y-1.5">
               <Label htmlFor="name">Name</Label>
               <Input id="name" value={name} onChange={e => setName(e.target.value)} placeholder="Sofia" className="rounded-xl" />
             </div>
           )}
+          {tab === 'activate' && (
+            <div className="space-y-1.5">
+              <Label htmlFor="name">Your name <span className="text-muted-foreground font-normal">(optional)</span></Label>
+              <Input id="name" value={name} onChange={e => setName(e.target.value)} placeholder="Sofia" className="rounded-xl" />
+            </div>
+          )}
           <div className="space-y-1.5">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)} required placeholder="you@host.com" className="rounded-xl" />
+            <Label htmlFor="email">{tab === 'activate' ? 'Approved email' : 'Email'}</Label>
+            <Input
+              id="email"
+              type="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              required
+              placeholder={tab === 'activate' ? 'The email you used to request beta' : 'you@host.com'}
+              className="rounded-xl"
+            />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="password">Password</Label>
-            <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} placeholder="At least 6 characters" className="rounded-xl" />
+            <Label htmlFor="password">{tab === 'activate' ? 'Choose a password' : 'Password'}</Label>
+            <Input
+              id="password"
+              type="password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              required
+              minLength={6}
+              placeholder="At least 6 characters"
+              className="rounded-xl"
+            />
           </div>
           <Button type="submit" className="w-full rounded-full" disabled={loading}>
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (tab === 'login' ? 'Sign in' : 'Create account')}
+            {loading
+              ? <Loader2 className="h-4 w-4 animate-spin" />
+              : (tab === 'login' ? 'Sign in' : tab === 'activate' ? '🚀 Activate PRO access' : 'Create account')}
           </Button>
         </form>
+
         {INVITE_ONLY_BETA && (
           <div className="mt-4 pt-4 border-t text-center">
             <p className="text-xs text-muted-foreground mb-2">Don't have access yet?</p>
