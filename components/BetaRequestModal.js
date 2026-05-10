@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import api from '@/lib/api'
-import { openMailto } from '@/lib/mailto'
+import { openMailto, copyText } from '@/lib/mailto'
 
 /**
  * Premium beta access request modal.
@@ -215,16 +215,25 @@ export default function BetaRequestModal({
                 </Button>
                 <Button
                   onClick={async () => {
-                    const { copied } = await openMailto({
-                      to: 'tfrancet1985@gmail.com',
-                      subject: 'StayPilot Beta Question',
-                      body: `Hi Tomislav,\r\n\r\nI have a question about StayPilot beta:\r\n\r\n`,
+                    const to = 'tfrancet1985@gmail.com'
+                    const subject = 'StayPilot Beta Question'
+                    const body = `Hi Tomislav,\r\n\r\nI have a question about StayPilot beta:\r\n\r\n`
+                    // Try to copy address first (best-effort, never throws)
+                    const { copied } = await openMailto({ to, subject, body })
+                    // ALWAYS show toast so user never feels nothing happened.
+                    toast.success(copied ? `Email copied: ${to}` : `Email: ${to}`, {
+                      description: copied
+                        ? 'Opening your default email app… If nothing opens, paste from clipboard.'
+                        : 'Tap "Copy email" or write to us manually.',
+                      action: !copied ? {
+                        label: 'Copy email',
+                        onClick: async () => {
+                          const ok = await copyText(to)
+                          ok ? toast.success(`Copied: ${to}`) : toast.error('Could not copy — please copy manually')
+                        },
+                      } : undefined,
+                      duration: 8000,
                     })
-                    if (copied) {
-                      toast.success('Email copied: tfrancet1985@gmail.com', {
-                        description: 'Opening your default email app…',
-                      })
-                    }
                   }}
                   className="rounded-full"
                 >
